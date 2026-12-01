@@ -1020,7 +1020,6 @@ def _materialize_results(
         combo_dir.mkdir(parents=True, exist_ok=True)
         owned_paths = _owned_result_paths(combo_dir)
 
-        manifest = tomlkit.document()
         manifest_outputs = tomlkit.table()
         staged: list[tuple[Path, Path]] = []
         try:
@@ -1029,27 +1028,9 @@ def _materialize_results(
                 if node.path is None or not node.path.exists():
                     continue
                 rel = _result_relative_path(node, binding.label)
-                destination = combo_dir / rel
-                if (
-                    destination.exists() or destination.is_symlink()
-                ) and destination not in owned_paths:
-                    raise FileExistsError(
-                        f"refusing to overwrite unmanaged result: {destination}"
-                    )
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                temporary = destination.with_name(
-                    f".{destination.name}.necroflow-{secrets.token_hex(8)}"
+                temporary = _stage_result(
+                    node.path, combo_dir / rel, owned_paths, staged
                 )
-                staged.append((temporary, destination))
-                try:
-                    _copy_result(node.path, temporary)
-                except (OSError, subprocess.CalledProcessError) as exc:
-                    exc.add_note(
-                        f"Result publication failed for {destination}. "
-                        "Completed nodes remain cached."
-                    )
-                    raise
-
                 entry = tomlkit.table()
                 entry["path"] = rel.as_posix()
                 entry["origin_node_key"] = node.relative_path.as_posix()
@@ -1060,18 +1041,58 @@ def _materialize_results(
             for temporary, destination in staged:
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(temporary, destination)
-
-            manifest["outputs"] = manifest_outputs
-            manifest_path = combo_dir / "manifest.toml"
-            manifest_temporary = combo_dir / ".manifest.toml.necroflow"
-            manifest_temporary.write_text(tomlkit.dumps(manifest), encoding="utf-8")
-            os.replace(manifest_temporary, manifest_path)
+            _write_manifest(combo_dir, manifest_outputs)
         finally:
-            for temporary, _destination in staged:
-                if temporary.is_symlink() or temporary.is_file():
-                    temporary.unlink()
-                elif temporary.is_dir():
-                    shutil.rmtree(temporary)
+            _discard_staged(staged)
+
+
+def _stage_result(
+    source: Path,
+    destination: Path,
+    owned_paths: set[Path],
+    staged: list[tuple[Path, Path]],
+) -> Path:
+    """Copy one result to a hidden temporary beside its destination.
+
+    The pair is recorded in ``staged`` before copying so a partial copy is
+    still cleaned up.
+    """
+    if (
+        destination.exists() or destination.is_symlink()
+    ) and destination not in owned_paths:
+        raise FileExistsError(f"refusing to overwrite unmanaged result: {destination}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(
+        f".{destination.name}.necroflow-{secrets.token_hex(8)}"
+    )
+    staged.append((temporary, destination))
+    try:
+        _copy_result(source, temporary)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        exc.add_note(
+            f"Result publication failed for {destination}. "
+            "Completed nodes remain cached."
+        )
+        raise
+    return temporary
+
+
+def _write_manifest(combo_dir: Path, manifest_outputs) -> None:
+    """Atomically replace a job's ``manifest.toml``."""
+    manifest = tomlkit.document()
+    manifest["outputs"] = manifest_outputs
+    manifest_temporary = combo_dir / ".manifest.toml.necroflow"
+    manifest_temporary.write_text(tomlkit.dumps(manifest), encoding="utf-8")
+    os.replace(manifest_temporary, combo_dir / "manifest.toml")
+
+
+def _discard_staged(staged: list[tuple[Path, Path]]) -> None:
+    """Remove temporaries left behind by an incomplete publication."""
+    for temporary, _destination in staged:
+        if temporary.is_symlink() or temporary.is_file():
+            temporary.unlink()
+        elif temporary.is_dir():
+            shutil.rmtree(temporary)
 
 
 def _add_run_options(parser) -> None:
