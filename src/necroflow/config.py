@@ -155,15 +155,7 @@ def iter_job_configs(
             )
         if require_pipeline and not pipeline_spec:
             raise ValueError(f"job TOML {job_path} has no '.pipeline' key")
-        request_labels = config_dict.get(".requests", None)
-        if request_labels is not None:
-            if not isinstance(request_labels, list) or not all(
-                isinstance(label, str) for label in request_labels
-            ):
-                raise ValueError(
-                    f"job TOML {job_path} '.requests' must be a list of strings"
-                )
-            request_labels = list(request_labels)
+        request_labels = _request_labels(config_dict.get(".requests"), job_path)
         factory_config = {
             k: v for k, v in config_dict.items() if not str(k).startswith(".")
         }
@@ -173,3 +165,14 @@ def iter_job_configs(
             pipeline_spec=pipeline_spec,
             request_labels=request_labels,
         )
+
+
+def _request_labels(value: Any, job_path: Path) -> list[str] | None:
+    """Validate an optional ``.requests`` list of Pipeline labels."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or not all(
+        isinstance(label, str) for label in value
+    ):
+        raise ValueError(f"job TOML {job_path} '.requests' must be a list of strings")
+    return list(value)
