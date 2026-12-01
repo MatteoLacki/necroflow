@@ -59,4 +59,6 @@ def alignment_pipeline(path: str, reference: str, sort: bool = True):
 
 
 if __name__ == "__main__":
-    alignment_pipeline(path="/data/sample.fastq.gz", reference="/refs/hg38.fa", sort=True)
+    alignment_pipeline(
+        path="/data/sample.fastq.gz", reference="/refs/hg38.fa", sort=True
+    )

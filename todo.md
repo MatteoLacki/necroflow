@@ -17,7 +17,7 @@
    - Smoke-test `necroflow --help` and `necroflow-config-set --help`.
    - Run `necroflow init` and verify the packaged canonical example works.
 
-2. [ ] Add a formatting job, run once rather than in every test-matrix job.
+2. [x] Add a formatting job, run once rather than in every test-matrix job.
    - Run `black --check src tests examples` with Python 3.15.
 
 3. [x] Resolve lower-version support coverage.
@@ -25,14 +25,14 @@
      (3.10 support was dropped along with the `exceptiongroup` backport once
      `ExceptionGroup` became available as a plain builtin on the supported range.)
 
-4. [ ] Add a coverage regression threshold.
-   - Start with `--cov-fail-under=80`; current coverage is approximately 84%.
+4. [x] Add a coverage regression threshold.
+   - CI runs `--cov-fail-under=90` (coverage was 96% when added); local runs are unaffected.
 
-5. [ ] Add GitHub Actions workflow linting.
+5. [x] Add GitHub Actions workflow linting.
    - Run `actionlint` against `.github/workflows/*.yml`.
 
 6. [ ] Add dependency and security maintenance.
-   - Configure Dependabot for Python dependencies and GitHub Actions.
+   - [x] Configure Dependabot for Python dependencies and GitHub Actions.
    - Evaluate adding CodeQL scanning as a lower-priority follow-up.
 
 7. [ ] Add and document a tag-based GitHub release flow.

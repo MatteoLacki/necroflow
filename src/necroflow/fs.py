@@ -7,6 +7,7 @@ import fcntl
 import os
 from pathlib import Path
 
+
 def _normalize_shellpath(shellpath: str | Path | None) -> str | None:
     """Resolve and validate an optional executable shell path."""
     if shellpath is None:
