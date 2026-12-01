@@ -568,8 +568,39 @@ def _issue(code: str, severity: str, message: str, **extra) -> dict:
 
 def _doctor_payload(args) -> dict:
     """Run CLI preflight checks and return structured doctor findings."""
-    issues: list[dict] = []
     nodes_dir, results_dir = _resolve_roots(args)
+    issues = _option_issues(args)
+    try:
+        _dag, combos, _forced = _build_dag_from_jobs(args, nodes_dir=nodes_dir)
+    except SystemExit as exc:
+        issues.append(_build_failure_issue(exc))
+        return {"ok": False, "issues": issues}
+    except Exception as exc:
+        issues.append(_issue("NF_CONFIG_PARSE_FAILED", "error", str(exc)))
+        return {"ok": False, "issues": issues}
+
+    issues += _multiple_label_issues(combos)
+    try:
+        _validate_result_paths(results_dir, combos)
+    except ValueError as exc:
+        issues.append(
+            _issue(
+                "NF_RESULT_PATH_INVALID",
+                "error",
+                str(exc),
+                suggestion="Shorten the job name, Pipeline label, or results root.",
+            )
+        )
+    issues += _unwritable_root_issues(
+        ((nodes_dir, "nodes_dir"), (results_dir, "results_dir"))
+    )
+    issues += _lock_issues(nodes_dir)
+    return {"ok": not any(i["severity"] == "error" for i in issues), "issues": issues}
+
+
+def _option_issues(args) -> list[dict]:
+    """Check --shellpath and resource caps without building any jobs."""
+    issues = []
     try:
         _normalize_arg_shellpath(args)
     except SystemExit as exc:
@@ -592,25 +623,25 @@ def _doctor_payload(args) -> dict:
                 suggestion="Use integer resource caps or supported SI/binary suffixes.",
             )
         )
-    try:
-        dag, combos, forced_stale_call_keys = _build_dag_from_jobs(
-            args, nodes_dir=nodes_dir
-        )
-    except SystemExit as exc:
-        message = str(exc).removeprefix("error: ")
-        code = "NF_PIPELINE_IMPORT_FAILED"
-        if "has no '.pipeline'" in message:
-            code = "NF_CONFIG_MISSING_PIPELINE"
-        elif "request labels not found" in message:
-            code = "NF_REQUEST_LABEL_NOT_FOUND"
-        elif "validation" in message and "failed" in message:
-            code = "NF_VALIDATION_FAILED"
-        issues.append(_issue(code, "error", message))
-        return {"ok": False, "issues": issues}
-    except Exception as exc:
-        issues.append(_issue("NF_CONFIG_PARSE_FAILED", "error", str(exc)))
-        return {"ok": False, "issues": issues}
+    return issues
 
+
+def _build_failure_issue(exc: SystemExit) -> dict:
+    """Classify a job-compilation failure into a doctor issue code."""
+    message = str(exc).removeprefix("error: ")
+    code = "NF_PIPELINE_IMPORT_FAILED"
+    if "has no '.pipeline'" in message:
+        code = "NF_CONFIG_MISSING_PIPELINE"
+    elif "request labels not found" in message:
+        code = "NF_REQUEST_LABEL_NOT_FOUND"
+    elif "validation" in message and "failed" in message:
+        code = "NF_VALIDATION_FAILED"
+    return _issue(code, "error", message)
+
+
+def _multiple_label_issues(combos: list[_Combo]) -> list[dict]:
+    """Report nodes that one job's Pipeline labels more than once."""
+    issues = []
     for job_label, pipeline, _request in combos:
         for node in pipeline.nodes:
             labels = pipeline.labels_for(node)
@@ -626,20 +657,13 @@ def _doctor_payload(args) -> dict:
                         path=node.relative_path.as_posix(),
                     )
                 )
+    return issues
 
-    try:
-        _validate_result_paths(results_dir, combos)
-    except ValueError as exc:
-        issues.append(
-            _issue(
-                "NF_RESULT_PATH_INVALID",
-                "error",
-                str(exc),
-                suggestion="Shorten the job name, Pipeline label, or results root.",
-            )
-        )
 
-    for directory, label in ((nodes_dir, "nodes_dir"), (results_dir, "results_dir")):
+def _unwritable_root_issues(roots) -> list[dict]:
+    """Create each root and probe it with a temporary file write."""
+    issues = []
+    for directory, label in roots:
         try:
             directory.mkdir(parents=True, exist_ok=True)
             probe = directory / ".necroflow-doctor-write-test"
@@ -654,22 +678,28 @@ def _doctor_payload(args) -> dict:
                     path=str(directory),
                 )
             )
+    return issues
+
+
+def _lock_issues(nodes_dir: Path) -> list[dict]:
+    """Report a node store whose lock another process currently holds."""
     lock_path = nodes_dir / ".rip" / "necroflow.lock"
-    if lock_path.exists():
-        try:
-            with open(lock_path, "a") as fh:
-                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                fcntl.flock(fh, fcntl.LOCK_UN)
-        except OSError:
-            issues.append(
-                _issue(
-                    "NF_NODESTORE_LOCKED",
-                    "error",
-                    f"node store is locked: {nodes_dir}",
-                    path=str(lock_path),
-                )
+    if not lock_path.exists():
+        return []
+    try:
+        with open(lock_path, "a") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fh, fcntl.LOCK_UN)
+    except OSError:
+        return [
+            _issue(
+                "NF_NODESTORE_LOCKED",
+                "error",
+                f"node store is locked: {nodes_dir}",
+                path=str(lock_path),
             )
-    return {"ok": not any(i["severity"] == "error" for i in issues), "issues": issues}
+        ]
+    return []
 
 
 def _run(args) -> None:
