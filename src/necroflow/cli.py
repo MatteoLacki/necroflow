@@ -243,21 +243,11 @@ def _build_dag_from_jobs(args, *, nodes_dir: Path):
     )
     validation_specs = getattr(args, "validation", [])
     validators = _load_validators(validation_specs) if validation_specs else []
-
-    try:
-        resource_path = getattr(args, "resources", None)
-        resources = (
-            tomlkit.parse(Path(resource_path).read_text(encoding="utf-8"))
-            if resource_path
-            else None
-        )
-        dag = DAG(nodes_dir, resources=resources)
-    except (OSError, ValueError, TypeError) as exc:
-        raise SystemExit(f"error: resources: {exc}") from exc
+    dag = _new_dag(args, nodes_dir)
+    shellpath = _normalize_arg_shellpath(args)
     combos: list[_Combo] = []
     job_origins: dict[str, tuple[Path, int]] = {}
     forced_stale_call_keys: set[Path] = set()
-    shellpath = _normalize_arg_shellpath(args)
 
     for job_path_str in args.jobs:
         job_path = Path(job_path_str)
@@ -268,37 +258,10 @@ def _build_dag_from_jobs(args, *, nodes_dir: Path):
                 short_names=not getattr(args, "long_names", False),
             )
             for index, job_config in enumerate(job_configs, start=1):
-                previous = job_origins.get(job_config.label)
-                if previous is not None:
-                    previous_path, previous_index = previous
-                    suggestion = (
-                        "Change grid values or __label markers to give each "
-                        "configuration a unique job name."
-                        if previous_path == job_path
-                        else "Rename one job TOML file to give each job a unique name."
-                    )
-                    raise ValueError(
-                        f"duplicate job name {job_config.label!r}: "
-                        f"{previous_path} (configuration {previous_index}) and "
-                        f"{job_path} (configuration {index}) would share a results "
-                        f"directory. {suggestion}"
-                    )
-                job_origins[job_config.label] = (job_path, index)
-                if not job_config.pipeline_spec:
-                    raise SystemExit(
-                        f"error: job TOML {job_path} has no '.pipeline' key"
-                    )
+                _claim_job_name(job_origins, job_config.label, job_path, index)
                 if validators:
                     _validate_job_config(job_config, validators, job_path)
-                workflow_fn = load_callable(job_config.pipeline_spec, kind="pipeline")
-                pipeline = Pipeline(dag, shellpath=shellpath)
-                result = workflow_fn(pipeline, job_config.config)
-                if result is not None:
-                    raise TypeError(
-                        f"workflow {job_config.pipeline_spec!r} must mutate "
-                        "the supplied Pipeline and return None"
-                    )
-                pipeline.finish()
+                pipeline = _run_workflow(dag, job_config, shellpath)
                 request = _resolve_request(pipeline, job_config.request_labels)
                 forced_stale_call_keys.update(
                     _resolve_invalidation_keys(pipeline, invalidation_labels)
@@ -316,6 +279,55 @@ def _build_dag_from_jobs(args, *, nodes_dir: Path):
     except ValueError as exc:
         raise SystemExit(f"error: {exc}") from exc
     return dag, combos, forced_stale_call_keys
+
+
+def _new_dag(args, nodes_dir: Path) -> DAG:
+    """Create the shared DAG with optional resource limits from ``--resources``."""
+    resource_path = getattr(args, "resources", None)
+    try:
+        resources = (
+            tomlkit.parse(Path(resource_path).read_text(encoding="utf-8"))
+            if resource_path
+            else None
+        )
+        return DAG(nodes_dir, resources=resources)
+    except (OSError, ValueError, TypeError) as exc:
+        raise SystemExit(f"error: resources: {exc}") from exc
+
+
+def _claim_job_name(
+    job_origins: dict[str, tuple[Path, int]], label: str, job_path: Path, index: int
+) -> None:
+    """Record a job name, rejecting one another configuration already uses."""
+    previous = job_origins.get(label)
+    if previous is not None:
+        previous_path, previous_index = previous
+        suggestion = (
+            "Change grid values or __label markers to give each "
+            "configuration a unique job name."
+            if previous_path == job_path
+            else "Rename one job TOML file to give each job a unique name."
+        )
+        raise ValueError(
+            f"duplicate job name {label!r}: "
+            f"{previous_path} (configuration {previous_index}) and "
+            f"{job_path} (configuration {index}) would share a results "
+            f"directory. {suggestion}"
+        )
+    job_origins[label] = (job_path, index)
+
+
+def _run_workflow(dag: DAG, job_config, shellpath: str | None) -> Pipeline:
+    """Call a job's workflow on a fresh Pipeline and finish its construction."""
+    workflow_fn = load_callable(job_config.pipeline_spec, kind="pipeline")
+    pipeline = Pipeline(dag, shellpath=shellpath)
+    if workflow_fn(pipeline, job_config.config) is not None:
+        raise TypeError(
+            f"workflow {job_config.pipeline_spec!r} must mutate "
+            "the supplied Pipeline and return None"
+        )
+    pipeline.finish()
+    return pipeline
 
 
 def _normalize_arg_shellpath(args) -> str | None:
