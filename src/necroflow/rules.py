@@ -39,6 +39,7 @@ BUILTIN_COMMAND_PLACEHOLDERS = {"workdir", "constraint"}
 
 if TYPE_CHECKING:
     from necroflow.pipeline import Pipeline
+    from necroflow.rule_call import RuleCall
 
 _Params = ParamSpec("_Params")
 _ReturnT = TypeVar("_ReturnT")
@@ -778,23 +779,40 @@ class Command(Generic[_Params, _ReturnT]):
 
     def __call__(self, *args: Any, **kwargs: Any) -> _ReturnT:
         """Compile using an explicit Pipeline or the active workflow context."""
-        from necroflow.pipeline import Pipeline
-
         if _current_build.get() is not None:
             raise RuntimeError(
                 "commands cannot be called inside command declarations; compose them in a workflow"
             )
+        pipeline, args = self._target_pipeline(args)
+        pipeline._assert_open()
+        bound = self._bind_call(args, kwargs)
+        node_args, config = self._validated_inputs(pipeline, bound)
+        resource_requests = self._resource_requests(pipeline, bound)
+        nodes = self._compile_outputs(pipeline, node_args, config, resource_requests)
+        if isinstance(self.command, Executable):
+            nodes = self._construct(
+                pipeline, nodes[0].rule_call, bound, resource_requests
+            )
+        return self._shape_outputs(nodes)
+
+    def _target_pipeline(self, args: tuple) -> tuple[Pipeline, tuple]:
+        """Split an explicit leading Pipeline off ``args`` or use the active one."""
+        from necroflow.pipeline import Pipeline
+
         if args and isinstance(args[0], Pipeline):
-            pipeline, args = args[0], args[1:]
-        else:
-            pipeline = _active_pipeline.get()
+            return args[0], args[1:]
+        pipeline = _active_pipeline.get()
         if pipeline is None:
             raise RuntimeError(
                 f"{self.__name__}: Command calls require an active @workflow or "
                 "an explicit Pipeline as the first argument."
             )
-        pipeline._assert_open()
-        bound = self._bind_call(args, kwargs)
+        return pipeline, args
+
+    def _validated_inputs(
+        self, pipeline: Pipeline, bound: dict[str, Any]
+    ) -> tuple[tuple, dict[str, Any]]:
+        """Return validated positional Node arguments and keyword config values."""
         # Snapshot caller-owned lists; bodies receive their own correctly typed copy.
         for name, contract in self._pos_inputs:
             if (
@@ -803,47 +821,55 @@ class Command(Generic[_Params, _ReturnT]):
                 and isinstance(bound[name], list)
             ):
                 bound[name] = list(bound[name])
-        args = tuple(bound[name] for name, _contract in self._pos_inputs)
+        node_args = tuple(bound[name] for name, _contract in self._pos_inputs)
         config = {name: bound[name] for name in self._kw_inputs}
-        self._validate_positional_inputs(pipeline, args)
+        self._validate_positional_inputs(pipeline, node_args)
         self._validate_config_values(config)
-        resource_requests = dict(self.constraints)
-        resource_requests.update(
+        return node_args, config
+
+    def _resource_requests(
+        self, pipeline: Pipeline, bound: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Resolve declared constraints and bound resources against DAG caps."""
+        requests = dict(self.constraints)
+        requests.update(
             {
                 name: resource_value(name, bound[name], self.resource_types.get(name))
                 for name in self.resource_defaults
             }
         )
-        resource_requests = pipeline.dag.resource_requests(self, resource_requests)
-        if (
-            isinstance(self.command, Executable)
-            and resource_requests.get("threads") == "all"
-        ):
+        requests = pipeline.dag.resource_requests(self, requests)
+        if isinstance(self.command, Executable) and requests.get("threads") == "all":
             raise ValueError(
                 "executable commands require concrete threads; replace 'all' with an integer"
             )
-        nodes = self._compile_outputs(pipeline, args, config, resource_requests)
-        if isinstance(self.command, Executable):
-            call = nodes[0].rule_call
-            execution_bound = inspect.BoundArguments(
-                self._signature,
-                {
-                    **bound,
-                    **{
-                        name: resource_requests[name] for name in self.resource_defaults
-                    },
-                },
-            )
-            call.command = Construction(self.command, call).execute(execution_bound)
-            container, template = split_prefix(call.command, self.docker_inputs)
-            if not template.strip():
-                raise ValueError("shell container command body is empty")
-            self._validate_command(
-                self.__name__, self.inputs, self.outputs, template, resource_requests
-            )
-            canonical = pipeline.dag.intern(call)
-            nodes = [canonical.output_nodes[name] for name in self.outputs.specs]
-        return self._shape_outputs(nodes)
+        return requests
+
+    def _construct(
+        self,
+        pipeline: Pipeline,
+        call: RuleCall,
+        bound: dict[str, Any],
+        resource_requests: dict[str, Any],
+    ) -> list[Node]:
+        """Run the executable body, validate its template, and intern the call."""
+        assert isinstance(self.command, Executable)
+        execution_bound = inspect.BoundArguments(
+            self._signature,
+            {
+                **bound,
+                **{name: resource_requests[name] for name in self.resource_defaults},
+            },
+        )
+        call.command = Construction(self.command, call).execute(execution_bound)
+        _container, template = split_prefix(call.command, self.docker_inputs)
+        if not template.strip():
+            raise ValueError("shell container command body is empty")
+        self._validate_command(
+            self.__name__, self.inputs, self.outputs, template, resource_requests
+        )
+        canonical = pipeline.dag.intern(call)
+        return [canonical.output_nodes[name] for name in self.outputs.specs]
 
 
 def _decorated_input_defaults(fn: Callable, input_names: set[str]) -> dict[str, Any]:
