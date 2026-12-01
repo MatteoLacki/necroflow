@@ -38,6 +38,10 @@ Pre-commit hook (`.githooks/pre-commit`, needs `core.hooksPath`) runs Black and
 the full pytest suite when Python files are staged. Keep `tomlkit`; do not
 propose replacing it (see `docs/development.md`).
 
+Use Gortex MCP tools by default for code navigation and edits. Before any graph
+query that follows a non-Gortex edit (including Black and git), read
+"Freshness after native edits" in `AI.md`.
+
 Examples use `import necroflow as nf` and qualify framework names with `nf.`.
 
 **Code is authoritative.** Read the relevant docstrings and focused docs before

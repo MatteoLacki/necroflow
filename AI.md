@@ -2,6 +2,32 @@
 
 For a compact map of the current software surface, start with `features.txt`.
 
+## Code navigation: use Gortex by default
+
+This repo is indexed by the Gortex MCP server. Load the Gortex tools at session
+start and use them whenever possible for code queries: locating files and
+symbols, reading source, callers/callees, impact analysis, and edits. Fall back
+to native Read/Grep/Glob or shell equivalents only when Gortex cannot serve the
+step (for example, an unindexed file or an unavailable server), and say so.
+
+### Freshness after native edits
+
+After changing indexed files with anything other than Gortex `edit`/`refactor`
+(Edit, Write, sed, `git checkout`/`commit`, Black or other formatters), assume
+the graph lags the disk.
+
+- Every `relations`, `trace`, `search` for usages, and `change(operation:"impact")`
+  call that follows such an edit in the same task MUST pass `require_fresh:true`,
+  `require_exact:true`, and an absolute RFC3339 `wait_deadline` about 10s ahead.
+  The deadline is a ceiling: the call returns as soon as the index catches up
+  (single-file reindexes observed at under 1s).
+- On refusal or `fresh:false`: if `fresh_reason` is `deadline_exceeded`, retry
+  once with a fresh deadline; otherwise report the reason and do not act on
+  graph-derived callers, usages, or impact.
+- Never treat a symbol in a `pending` file as dead or unreferenced.
+- Do not use compact/GCX output for these calls; it carries no freshness guarantee.
+- File reads need none of this; they verify current disk bytes.
+
 For compact Python node declarations, follow [skills/compact_cols.md](skills/compact_cols.md):
 class grouping, aligned field columns, formatter guards, and docstring spacing.
 
