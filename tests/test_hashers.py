@@ -102,7 +102,9 @@ def test_blake3_matches_reference_for_a_file(tmp_path):
     content = bytes(range(256)) * 5000
     path.write_bytes(content)
 
-    assert Blake3Hasher().hash_path(path, threads=4) == blake3.blake3(content).hexdigest()
+    assert (
+        Blake3Hasher().hash_path(path, threads=4) == blake3.blake3(content).hexdigest()
+    )
 
 
 def test_blake3_directory_covers_names_and_bytes_in_sorted_order(tmp_path):
@@ -207,7 +209,11 @@ def test_blake3_reads_large_files_in_bounded_chunks(tmp_path, monkeypatch):
             requested.append(len(buffer))
             return self.handle.readinto(buffer)
 
-    monkeypatch.setattr(Path, "open", lambda self, *a, **k: Recorder(real_open(self, *a, **k)))
+    monkeypatch.setattr(
+        Path, "open", lambda self, *a, **k: Recorder(real_open(self, *a, **k))
+    )
 
-    assert Blake3Hasher().hash_path(path, threads=4) == blake3.blake3(content).hexdigest()
+    assert (
+        Blake3Hasher().hash_path(path, threads=4) == blake3.blake3(content).hexdigest()
+    )
     assert requested and set(requested) == {1024}
