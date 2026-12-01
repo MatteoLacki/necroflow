@@ -514,27 +514,9 @@ class Command(Generic[_Params, _ReturnT]):
             contract = contracts[name]
             if contract is None:
                 config_defaults[name] = value
-                continue
-            if not contract.hybrid:
-                raise TypeError(
-                    f"Command {self.__name__!r}: Node input {name!r} "
-                    "must not have a default"
-                )
-            if isinstance(value, Node):
-                raise TypeError(
-                    f"Command {self.__name__!r}: hybrid input {name!r} has a "
-                    "Node-valued default; managed Nodes must be supplied per Pipeline"
-                )
-            if not _matches_value_type(value, contract.element_type):
-                expected = " | ".join(
-                    sorted(_type_contract_name(item) for item in contract.value_types)
-                )
-                raise TypeError(
-                    f"Command {self.__name__!r}: default for hybrid input {name!r} "
-                    f"expected {expected}, "
-                    f"got {type(value).__name__!r}"
-                )
-            positional_defaults[name] = value
+            else:
+                self._validate_positional_default(name, contract, value)
+                positional_defaults[name] = value
 
         seen_default = False
         for name, _contract in self._pos_inputs:
@@ -546,6 +528,28 @@ class Command(Generic[_Params, _ReturnT]):
                     "default follows a positional input with a default"
                 )
         return config_defaults, positional_defaults
+
+    def _validate_positional_default(
+        self, name: str, contract: _NodeInputContract, value: Any
+    ) -> None:
+        """Allow defaults only on hybrid inputs, and only as matching plain values."""
+        if not contract.hybrid:
+            raise TypeError(
+                f"Command {self.__name__!r}: Node input {name!r} must not have a default"
+            )
+        if isinstance(value, Node):
+            raise TypeError(
+                f"Command {self.__name__!r}: hybrid input {name!r} has a "
+                "Node-valued default; managed Nodes must be supplied per Pipeline"
+            )
+        if not _matches_value_type(value, contract.element_type):
+            expected = " | ".join(
+                sorted(_type_contract_name(item) for item in contract.value_types)
+            )
+            raise TypeError(
+                f"Command {self.__name__!r}: default for hybrid input {name!r} "
+                f"expected {expected}, got {type(value).__name__!r}"
+            )
 
     def _build_signature(self) -> inspect.Signature:
         """Build the args/kwargs signature that ``__call__`` binds against.
@@ -586,36 +590,32 @@ class Command(Generic[_Params, _ReturnT]):
     @staticmethod
     def _validate_command(name, inputs, outputs, command, constraints):
         """Ensure every static-command placeholder has a declared source."""
-        pieces = [command]
         placeholders: set[str] = set()
         constraint_placeholders: set[str] = set()
-        for piece in pieces:
-            for _literal, field_name, format_spec, _conversion in Formatter().parse(
-                piece
-            ):
-                if field_name is None:
-                    continue
-                if field_name == "constraint":
-                    if format_spec:
-                        constraint_placeholders.add(format_spec)
-                    else:
-                        placeholders.add(field_name)
-                    continue
-                contract = (
-                    _node_input_contract(name, field_name, inputs.specs[field_name])
-                    if field_name in inputs.specs
-                    else None
-                )
-                if contract is not None and contract.variadic:
-                    from necroflow.rule_call import _ShellArguments
+        for _literal, field_name, format_spec, conversion in Formatter().parse(command):
+            if field_name is None:
+                continue
+            if field_name == "constraint":
+                if format_spec:
+                    constraint_placeholders.add(format_spec)
+                else:
+                    placeholders.add(field_name)
+                continue
+            contract = (
+                _node_input_contract(name, field_name, inputs.specs[field_name])
+                if field_name in inputs.specs
+                else None
+            )
+            if contract is not None and contract.variadic:
+                from necroflow.rule_call import _ShellArguments
 
-                    _ShellArguments.parse_spec(format_spec)
-                    if _conversion is not None:
-                        raise ValueError(
-                            "tuple placeholders do not support !s, !r, or !a conversions"
-                        )
-                # Keep the top-level field name for advanced format expressions.
-                placeholders.add(field_name.split(".", 1)[0].split("[", 1)[0])
+                _ShellArguments.parse_spec(format_spec)
+                if conversion is not None:
+                    raise ValueError(
+                        "tuple placeholders do not support !s, !r, or !a conversions"
+                    )
+            # Keep the top-level field name for advanced format expressions.
+            placeholders.add(field_name.split(".", 1)[0].split("[", 1)[0])
         constraint_names = set(constraints) | {"threads"}
         all_names = (
             set(inputs.specs)
@@ -656,60 +656,64 @@ class Command(Generic[_Params, _ReturnT]):
 
     def _validate_positional_inputs(self, pipeline, args: tuple[Any, ...]) -> None:
         """Validate positional Node, variadic, and hybrid values."""
-        name = self.__name__
         for (pname, contract), value in zip(self._pos_inputs, args):
-            if not contract.variadic and not isinstance(value, Node):
-                if contract.hybrid and _matches_value_type(
-                    value, contract.element_type
-                ):
-                    continue
-                if not contract.hybrid:
-                    raise TypeError(
-                        f"{name}: {pname!r} expected Node, "
-                        f"got {type(value).__name__!r}"
-                    )
-                raise TypeError(
-                    f"{name}: {pname!r} expected "
-                    f"{_type_contract_name(contract.element_type)}, "
-                    f"got {type(value).__name__!r}"
-                )
+            for position, parent in self._positional_parents(pname, contract, value):
+                self._validate_parent(pipeline, position, parent, contract)
 
-            values: tuple[Any, ...]
-            if contract.variadic:
-                if not isinstance(value, contract.collection):
-                    raise TypeError(
-                        f"{name}: {pname!r} expected {contract.collection.__name__} of Nodes, "
-                        f"got {type(value).__name__!r}"
-                    )
-                values = tuple(value)
-                minimum = contract.many.min if contract.many is not None else 0
-                maximum = contract.many.max if contract.many is not None else None
-                if len(values) < minimum or (
-                    maximum is not None and len(values) > maximum
-                ):
-                    upper = "unbounded" if maximum is None else str(maximum)
-                    raise ValueError(
-                        f"{name}: {pname!r} expected between {minimum} and {upper} "
-                        f"Nodes, got {len(values)}"
-                    )
-            else:
-                values = (value,)
+    def _positional_parents(
+        self, pname: str, contract: _NodeInputContract, value: Any
+    ) -> list[tuple[str, Any]]:
+        """Return ``(position, value)`` pairs to check as parent Nodes.
 
-            for index, parent in enumerate(values):
-                position = f"{pname}[{index}]" if contract.variadic else pname
-                if not isinstance(parent, Node):
-                    raise TypeError(
-                        f"{name}: {position!r} expected Node, "
-                        f"got {type(parent).__name__!r}"
-                    )
-                if not _matches_node_type(type(parent), contract.element_type):
-                    got = type(parent).__name__ if type(parent) else "None"
-                    raise TypeError(
-                        f"{name}: {position!r} expected "
-                        f"{_type_contract_name(contract.element_type)}, got {got}"
-                    )
-                if parent.rule_call.dag is not pipeline.dag:
-                    raise ValueError(f"{name}: {position!r} belongs to a different DAG")
+        A hybrid input given a matching plain value has no parents.
+        """
+        name = self.__name__
+        if not contract.variadic:
+            if isinstance(value, Node):
+                return [(pname, value)]
+            if contract.hybrid and _matches_value_type(value, contract.element_type):
+                return []
+            expected = (
+                _type_contract_name(contract.element_type)
+                if contract.hybrid
+                else "Node"
+            )
+            raise TypeError(
+                f"{name}: {pname!r} expected {expected}, got {type(value).__name__!r}"
+            )
+        if not isinstance(value, contract.collection):
+            raise TypeError(
+                f"{name}: {pname!r} expected {contract.collection.__name__} of Nodes, "
+                f"got {type(value).__name__!r}"
+            )
+        values = tuple(value)
+        minimum = contract.many.min if contract.many is not None else 0
+        maximum = contract.many.max if contract.many is not None else None
+        if len(values) < minimum or (maximum is not None and len(values) > maximum):
+            upper = "unbounded" if maximum is None else str(maximum)
+            raise ValueError(
+                f"{name}: {pname!r} expected between {minimum} and {upper} "
+                f"Nodes, got {len(values)}"
+            )
+        return [(f"{pname}[{index}]", parent) for index, parent in enumerate(values)]
+
+    def _validate_parent(
+        self, pipeline, position: str, parent: Any, contract: _NodeInputContract
+    ) -> None:
+        """Check one parent is a Node of the declared type in this Pipeline's DAG."""
+        name = self.__name__
+        if not isinstance(parent, Node):
+            raise TypeError(
+                f"{name}: {position!r} expected Node, got {type(parent).__name__!r}"
+            )
+        if not _matches_node_type(type(parent), contract.element_type):
+            got = type(parent).__name__ if type(parent) else "None"
+            raise TypeError(
+                f"{name}: {position!r} expected "
+                f"{_type_contract_name(contract.element_type)}, got {got}"
+            )
+        if parent.rule_call.dag is not pipeline.dag:
+            raise ValueError(f"{name}: {position!r} belongs to a different DAG")
 
     def _validate_config_values(self, config: dict[str, Any]) -> None:
         """Check supplied config values against runtime-checkable annotations."""
