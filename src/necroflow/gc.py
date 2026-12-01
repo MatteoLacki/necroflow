@@ -197,43 +197,58 @@ def collect(
         )
         non_current = sorted(non_current, key=str)
         if unknown_names:
-            state = "pruning" if prune_unknown_rules else "preserved"
-            print(f"Rules absent from {rules_script} ({state}):")
-            for name in unknown_names:
-                print(name)
-            if not prune_unknown_rules:
-                print("Pass --prune-unknown-rules to collect their nodes.")
-            print()
-        batches = (
-            ("Incompatible provenance", incompatible),
-            ("Non-current layout", non_current),
-        )
-        for title, paths in batches:
-            if not paths:
-                continue
-            print(f"{title}:")
-            for path in paths:
-                print(path)
-            print()
+            _report_unknown_rules(rules_script, unknown_names, prune_unknown_rules)
+        _report_batch("Incompatible provenance", incompatible)
+        _report_batch("Non-current layout", non_current)
         candidates = incompatible + non_current
         total_size = sum(_size(path) for path in candidates)
         print(f"Total: {len(candidates)} directories, {total_size} bytes")
         if not candidates:
             return
-        if not yes:
-            if not sys.stdin.isatty():
-                raise SystemExit("error: confirmation requires a terminal; pass -y")
-            if input("Delete these directories? [y/N] ").strip().lower() not in {
-                "y",
-                "yes",
-            }:
-                print("No directories deleted.")
-                return
-        for path in candidates:
-            shutil.rmtree(path)
-            for parent in (path.parent, path.parent.parent):
-                try:
-                    parent.rmdir()
-                except OSError:
-                    break
+        if not yes and not _confirm_deletion():
+            print("No directories deleted.")
+            return
+        _delete_node_dirs(candidates)
         print(f"Deleted {len(candidates)} directories.")
+
+
+def _report_unknown_rules(
+    rules_script: Path, unknown_names: list[str], prune_unknown_rules: bool
+) -> None:
+    """Print rule names found on disk but absent from the rules script."""
+    state = "pruning" if prune_unknown_rules else "preserved"
+    print(f"Rules absent from {rules_script} ({state}):")
+    for name in unknown_names:
+        print(name)
+    if not prune_unknown_rules:
+        print("Pass --prune-unknown-rules to collect their nodes.")
+    print()
+
+
+def _report_batch(title: str, paths: list[Path]) -> None:
+    """Print one titled group of collection candidates, if any."""
+    if not paths:
+        return
+    print(f"{title}:")
+    for path in paths:
+        print(path)
+    print()
+
+
+def _confirm_deletion() -> bool:
+    """Ask on the terminal whether to delete; refuse without one."""
+    if not sys.stdin.isatty():
+        raise SystemExit("error: confirmation requires a terminal; pass -y")
+    answer = input("Delete these directories? [y/N] ").strip().lower()
+    return answer in {"y", "yes"}
+
+
+def _delete_node_dirs(paths: list[Path]) -> None:
+    """Delete call directories and prune emptied hash and rule parents."""
+    for path in paths:
+        shutil.rmtree(path)
+        for parent in (path.parent, path.parent.parent):
+            try:
+                parent.rmdir()
+            except OSError:
+                break
