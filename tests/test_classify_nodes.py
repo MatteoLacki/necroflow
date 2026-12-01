@@ -341,3 +341,77 @@ def test_dry_run_stores_refreshed_hash_for_explain(tmp_path):
     assert plan.reasons[explained.result.rule_call.relative_path][0]["kind"] == (
         "parent_content_changed"
     )
+
+
+def _spec_pipeline(outdir: Path, spec: Path):
+    """Source reruns in place whenever ``spec`` changes, via an invalidator."""
+
+    class SpecSource(Node):
+        filename = "source.txt"
+        invalidator = staticmethod(lambda node: spec.read_text())
+
+    source_rule = Command._create(
+        "spec_source",
+        Inputs(spec=str),
+        Outputs(source=SpecSource),
+        "cut -d: -f1 {spec} > {source}",
+    )
+    consume_rule = Command._create(
+        "spec_consume",
+        Inputs(source=SpecSource),
+        Outputs(result=Result),
+        "cp {source} {result}",
+    )
+    dag = DAG(outdir)
+    pipeline = Pipeline(dag)
+    pipeline.source = source_rule(pipeline, spec=str(spec))
+    pipeline.result = consume_rule(pipeline, pipeline.source)
+    pipeline.finish()
+    dag.require([pipeline.result])
+    return pipeline
+
+
+def test_invalidated_parent_rerun_in_place_with_new_bytes_reruns_child(tmp_path):
+    """A parent rebuilt at the same path with new bytes must refresh its consumer.
+
+    An invalidator reruns a Node without changing its fingerprint, so new bytes
+    land at the old path. The consumer must compare its consumed hash with the
+    new bytes, not trust the parent's own freshly rewritten hash (GitHub PR #2).
+    """
+    spec = tmp_path / "spec.txt"
+    spec.write_text("v1")
+    first = _spec_pipeline(tmp_path / "out", spec)
+    run(first.dag)
+    assert first.result.path.read_text().strip() == "v1"
+
+    spec.write_text("v2")
+    second = _spec_pipeline(tmp_path / "out", spec)
+    report = run(second.dag, reuse_unchanged=True)
+
+    assert second.source.path == first.source.path
+    assert report[second.source.rule_call.relative_path.as_posix()].cached is False
+    assert report[second.result.rule_call.relative_path.as_posix()].cached is False
+    assert second.result.path.read_text().strip() == "v2"
+
+
+def test_invalidated_parent_rerun_in_place_with_same_bytes(tmp_path):
+    """Identical rebuilt bytes rerun the consumer by default, reuse it on opt-in.
+
+    Guards against over-correction: with ``reuse_unchanged`` a no-op parent
+    rerun must not cascade.
+    """
+    spec = tmp_path / "spec.txt"
+    spec.write_text("v1:a")
+    run(_spec_pipeline(tmp_path / "out", spec).dag)
+
+    spec.write_text("v1:b")  # invalidator token changes, cut output does not
+    default = _spec_pipeline(tmp_path / "out", spec)
+    report = run(default.dag)
+    assert report[default.source.rule_call.relative_path.as_posix()].cached is False
+    assert report[default.result.rule_call.relative_path.as_posix()].cached is False
+
+    spec.write_text("v1:c")
+    reuse = _spec_pipeline(tmp_path / "out", spec)
+    report = run(reuse.dag, reuse_unchanged=True)
+    assert report[reuse.source.rule_call.relative_path.as_posix()].cached is False
+    assert report[reuse.result.rule_call.relative_path.as_posix()].cached is True

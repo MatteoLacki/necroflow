@@ -3,7 +3,9 @@
 from necroflow.rules import Constraints, Inputs, Outputs, Command
 
 import logging
+import json
 import os
+import sys
 import shutil
 import subprocess
 import fcntl
@@ -2586,3 +2588,54 @@ def test_node_json_resources_match_call_resources(tmp_path):
 
     assert pipeline.result.rule_call.resources["threads"] == 3
     assert payload["nodes"][0]["resources"]["threads"] == 3
+
+
+def test_outputs_paths_stable_across_hash_seeds(tmp_path):
+    """Node types defined in the job's pipeline file fingerprint identically per process.
+
+    The job-TOML loader once named the synthetic module with randomized
+    ``hash()``, so every process derived a new ``__module__`` for pipeline-local
+    Node types and a new output digest (GitHub issue #1). Separate processes
+    with different ``PYTHONHASHSEED`` values must agree on output paths.
+    """
+    pipeline = tmp_path / "pipeline.py"
+    pipeline.write_text(
+        "import necroflow as nf\n\n\n"
+        "class Text(nf.Node):\n"
+        '    filename = "out.txt"\n\n\n'
+        "@nf.command\n"
+        "def emit(word: str):\n"
+        "    text = nf.outputs(Text)\n"
+        '    nf.shell("echo {word} > {text}")\n'
+        "    return text\n\n\n"
+        "@nf.workflow\n"
+        "def job(P: nf.Pipeline, config: dict) -> None:\n"
+        '    P.text = emit(word=config["word"])\n'
+    )
+    job = tmp_path / "job.toml"
+    job.write_text(f'".pipeline" = "{pipeline}:job"\nword = "hello"\n')
+    cli = Path(sys.executable).with_name("necroflow")
+
+    def node_paths(seed):
+        env = {**os.environ, "PYTHONHASHSEED": seed}
+        result = subprocess.run(
+            [
+                str(cli),
+                "outputs",
+                "--json",
+                "--nodes-dir",
+                str(tmp_path / "nodes"),
+                "--results-dir",
+                str(tmp_path / "results"),
+                str(job),
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=tmp_path,
+            check=True,
+        )
+        payload = json.loads(result.stdout)
+        return [row["node_path"] for row in payload["jobs"][0]["requested"]]
+
+    assert node_paths("1") == node_paths("2") == node_paths("3")
