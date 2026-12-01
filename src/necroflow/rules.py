@@ -180,41 +180,7 @@ def _node_input_contract(
     many = many_values[0] if many_values else None
 
     if get_origin(base) in (tuple, list):
-        collection = get_origin(base)
-        tuple_args = get_args(base)
-        if (
-            collection is tuple and len(tuple_args) == 2 and tuple_args[1] is Ellipsis
-        ) or (collection is list and len(tuple_args) == 1):
-            element_type = tuple_args[0]
-            element_members = _union_members(element_type)
-            if element_members:
-                has_nodetype = any(_is_nodetype(member) for member in element_members)
-                if has_nodetype and not all(
-                    _is_nodetype(member) for member in element_members
-                ):
-                    raise TypeError(
-                        f"Command {rule_name!r}: input {input_name!r} mixes "
-                        f"Node and non-Node {collection.__name__} element union members"
-                    )
-            if _is_nodetype(element_type) or _is_nodetype_union(element_type):
-                return _NodeInputContract(
-                    element_type, variadic=True, collection=collection, many=many
-                )
-            if many is not None:
-                raise TypeError(
-                    f"Command {rule_name!r}: input {input_name!r} uses Many with "
-                    f"a {collection.__name__} whose element type is not a Node"
-                )
-            return None
-        if many is not None or any(
-            _is_nodetype(item) or _is_nodetype_union(item) for item in tuple_args
-        ):
-            raise TypeError(
-                f"Command {rule_name!r}: input {input_name!r} uses a fixed-length "
-                "Node tuple; use tuple[Node, ...]"
-            )
-        return None
-
+        return _collection_input_contract(rule_name, input_name, base, many)
     if many is not None:
         raise TypeError(
             f"Command {rule_name!r}: input {input_name!r} uses Many on a non-variadic "
@@ -226,6 +192,46 @@ def _node_input_contract(
     if any(_is_nodetype(member) for member in members):
         value_types = tuple(member for member in members if not _is_nodetype(member))
         return _NodeInputContract(base, value_types=value_types)
+    return None
+
+
+def _collection_input_contract(
+    rule_name: str, input_name: str, base: Any, many: Many | None
+) -> _NodeInputContract | None:
+    """Classify a ``tuple``/``list`` annotation as a variadic Node group or config."""
+    collection = get_origin(base)
+    tuple_args = get_args(base)
+    is_homogeneous = (
+        collection is tuple and len(tuple_args) == 2 and tuple_args[1] is Ellipsis
+    ) or (collection is list and len(tuple_args) == 1)
+    if not is_homogeneous:
+        if many is not None or any(
+            _is_nodetype(item) or _is_nodetype_union(item) for item in tuple_args
+        ):
+            raise TypeError(
+                f"Command {rule_name!r}: input {input_name!r} uses a fixed-length "
+                "Node tuple; use tuple[Node, ...]"
+            )
+        return None
+
+    element_type = tuple_args[0]
+    element_members = _union_members(element_type)
+    if any(_is_nodetype(m) for m in element_members) and not all(
+        _is_nodetype(m) for m in element_members
+    ):
+        raise TypeError(
+            f"Command {rule_name!r}: input {input_name!r} mixes "
+            f"Node and non-Node {collection.__name__} element union members"
+        )
+    if _is_nodetype(element_type) or _is_nodetype_union(element_type):
+        return _NodeInputContract(
+            element_type, variadic=True, collection=collection, many=many
+        )
+    if many is not None:
+        raise TypeError(
+            f"Command {rule_name!r}: input {input_name!r} uses Many with "
+            f"a {collection.__name__} whose element type is not a Node"
+        )
     return None
 
 
