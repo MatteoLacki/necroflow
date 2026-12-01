@@ -2,6 +2,14 @@
 
 For a compact map of the current software surface, start with `features.txt`.
 
+## Code navigation: use Gortex by default
+
+This repo is indexed by the Gortex MCP server. Load the Gortex tools at session
+start and use them whenever possible for code queries: locating files and
+symbols, reading source, callers/callees, impact analysis, and edits. Fall back
+to native Read/Grep/Glob or shell equivalents only when Gortex cannot serve the
+step (for example, an unindexed file or an unavailable server), and say so.
+
 For compact Python node declarations, follow [skills/compact_cols.md](skills/compact_cols.md):
 class grouping, aligned field columns, formatter guards, and docstring spacing.
 
