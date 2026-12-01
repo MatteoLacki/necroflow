@@ -355,20 +355,7 @@ def iter_configs(
 
     param_names = list(grid_params)
     if short_names:
-        by_short_name: dict[str, list[str]] = {}
-        for name in param_names:
-            by_short_name.setdefault(shorten_param_name(name), []).append(name)
-        colliding = {
-            short: names for short, names in by_short_name.items() if len(names) > 1
-        }
-        if colliding:
-            detail = "; ".join(
-                f"{short!r} <- {names}" for short, names in sorted(colliding.items())
-            )
-            raise ValueError(
-                f"short_names=True: distinct grid parameters shorten to the same "
-                f"name ({detail}); pass short_names=False or rename one"
-            )
+        _reject_short_name_collisions(param_names)
     param_values = [grid_params[name] for name in param_names]
 
     # Walk positions rather than values: a label belongs to a slot in the grid,
@@ -397,6 +384,24 @@ def iter_configs(
             equal_sign=equal_sign,
         )
         yield filename[:-5], _to_plain_dict(variant)  # strip .toml
+
+
+def _reject_short_name_collisions(param_names: list[str]) -> None:
+    """Reject distinct grid parameters whose short names would coincide."""
+    by_short_name: dict[str, list[str]] = {}
+    for name in param_names:
+        by_short_name.setdefault(shorten_param_name(name), []).append(name)
+    colliding = {
+        short: names for short, names in by_short_name.items() if len(names) > 1
+    }
+    if colliding:
+        detail = "; ".join(
+            f"{short!r} <- {names}" for short, names in sorted(colliding.items())
+        )
+        raise ValueError(
+            f"short_names=True: distinct grid parameters shorten to the same "
+            f"name ({detail}); pass short_names=False or rename one"
+        )
 
 
 def _to_plain_dict(doc: Any) -> Any:
