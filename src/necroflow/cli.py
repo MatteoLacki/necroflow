@@ -243,21 +243,11 @@ def _build_dag_from_jobs(args, *, nodes_dir: Path):
     )
     validation_specs = getattr(args, "validation", [])
     validators = _load_validators(validation_specs) if validation_specs else []
-
-    try:
-        resource_path = getattr(args, "resources", None)
-        resources = (
-            tomlkit.parse(Path(resource_path).read_text(encoding="utf-8"))
-            if resource_path
-            else None
-        )
-        dag = DAG(nodes_dir, resources=resources)
-    except (OSError, ValueError, TypeError) as exc:
-        raise SystemExit(f"error: resources: {exc}") from exc
+    dag = _new_dag(args, nodes_dir)
+    shellpath = _normalize_arg_shellpath(args)
     combos: list[_Combo] = []
     job_origins: dict[str, tuple[Path, int]] = {}
     forced_stale_call_keys: set[Path] = set()
-    shellpath = _normalize_arg_shellpath(args)
 
     for job_path_str in args.jobs:
         job_path = Path(job_path_str)
@@ -268,37 +258,10 @@ def _build_dag_from_jobs(args, *, nodes_dir: Path):
                 short_names=not getattr(args, "long_names", False),
             )
             for index, job_config in enumerate(job_configs, start=1):
-                previous = job_origins.get(job_config.label)
-                if previous is not None:
-                    previous_path, previous_index = previous
-                    suggestion = (
-                        "Change grid values or __label markers to give each "
-                        "configuration a unique job name."
-                        if previous_path == job_path
-                        else "Rename one job TOML file to give each job a unique name."
-                    )
-                    raise ValueError(
-                        f"duplicate job name {job_config.label!r}: "
-                        f"{previous_path} (configuration {previous_index}) and "
-                        f"{job_path} (configuration {index}) would share a results "
-                        f"directory. {suggestion}"
-                    )
-                job_origins[job_config.label] = (job_path, index)
-                if not job_config.pipeline_spec:
-                    raise SystemExit(
-                        f"error: job TOML {job_path} has no '.pipeline' key"
-                    )
+                _claim_job_name(job_origins, job_config.label, job_path, index)
                 if validators:
                     _validate_job_config(job_config, validators, job_path)
-                workflow_fn = load_callable(job_config.pipeline_spec, kind="pipeline")
-                pipeline = Pipeline(dag, shellpath=shellpath)
-                result = workflow_fn(pipeline, job_config.config)
-                if result is not None:
-                    raise TypeError(
-                        f"workflow {job_config.pipeline_spec!r} must mutate "
-                        "the supplied Pipeline and return None"
-                    )
-                pipeline.finish()
+                pipeline = _run_workflow(dag, job_config, shellpath)
                 request = _resolve_request(pipeline, job_config.request_labels)
                 forced_stale_call_keys.update(
                     _resolve_invalidation_keys(pipeline, invalidation_labels)
@@ -316,6 +279,55 @@ def _build_dag_from_jobs(args, *, nodes_dir: Path):
     except ValueError as exc:
         raise SystemExit(f"error: {exc}") from exc
     return dag, combos, forced_stale_call_keys
+
+
+def _new_dag(args, nodes_dir: Path) -> DAG:
+    """Create the shared DAG with optional resource limits from ``--resources``."""
+    resource_path = getattr(args, "resources", None)
+    try:
+        resources = (
+            tomlkit.parse(Path(resource_path).read_text(encoding="utf-8"))
+            if resource_path
+            else None
+        )
+        return DAG(nodes_dir, resources=resources)
+    except (OSError, ValueError, TypeError) as exc:
+        raise SystemExit(f"error: resources: {exc}") from exc
+
+
+def _claim_job_name(
+    job_origins: dict[str, tuple[Path, int]], label: str, job_path: Path, index: int
+) -> None:
+    """Record a job name, rejecting one another configuration already uses."""
+    previous = job_origins.get(label)
+    if previous is not None:
+        previous_path, previous_index = previous
+        suggestion = (
+            "Change grid values or __label markers to give each "
+            "configuration a unique job name."
+            if previous_path == job_path
+            else "Rename one job TOML file to give each job a unique name."
+        )
+        raise ValueError(
+            f"duplicate job name {label!r}: "
+            f"{previous_path} (configuration {previous_index}) and "
+            f"{job_path} (configuration {index}) would share a results "
+            f"directory. {suggestion}"
+        )
+    job_origins[label] = (job_path, index)
+
+
+def _run_workflow(dag: DAG, job_config, shellpath: str | None) -> Pipeline:
+    """Call a job's workflow on a fresh Pipeline and finish its construction."""
+    workflow_fn = load_callable(job_config.pipeline_spec, kind="pipeline")
+    pipeline = Pipeline(dag, shellpath=shellpath)
+    if workflow_fn(pipeline, job_config.config) is not None:
+        raise TypeError(
+            f"workflow {job_config.pipeline_spec!r} must mutate "
+            "the supplied Pipeline and return None"
+        )
+    pipeline.finish()
+    return pipeline
 
 
 def _normalize_arg_shellpath(args) -> str | None:
@@ -556,8 +568,39 @@ def _issue(code: str, severity: str, message: str, **extra) -> dict:
 
 def _doctor_payload(args) -> dict:
     """Run CLI preflight checks and return structured doctor findings."""
-    issues: list[dict] = []
     nodes_dir, results_dir = _resolve_roots(args)
+    issues = _option_issues(args)
+    try:
+        _dag, combos, _forced = _build_dag_from_jobs(args, nodes_dir=nodes_dir)
+    except SystemExit as exc:
+        issues.append(_build_failure_issue(exc))
+        return {"ok": False, "issues": issues}
+    except Exception as exc:
+        issues.append(_issue("NF_CONFIG_PARSE_FAILED", "error", str(exc)))
+        return {"ok": False, "issues": issues}
+
+    issues += _multiple_label_issues(combos)
+    try:
+        _validate_result_paths(results_dir, combos)
+    except ValueError as exc:
+        issues.append(
+            _issue(
+                "NF_RESULT_PATH_INVALID",
+                "error",
+                str(exc),
+                suggestion="Shorten the job name, Pipeline label, or results root.",
+            )
+        )
+    issues += _unwritable_root_issues(
+        ((nodes_dir, "nodes_dir"), (results_dir, "results_dir"))
+    )
+    issues += _lock_issues(nodes_dir)
+    return {"ok": not any(i["severity"] == "error" for i in issues), "issues": issues}
+
+
+def _option_issues(args) -> list[dict]:
+    """Check --shellpath and resource caps without building any jobs."""
+    issues = []
     try:
         _normalize_arg_shellpath(args)
     except SystemExit as exc:
@@ -580,25 +623,25 @@ def _doctor_payload(args) -> dict:
                 suggestion="Use integer resource caps or supported SI/binary suffixes.",
             )
         )
-    try:
-        dag, combos, forced_stale_call_keys = _build_dag_from_jobs(
-            args, nodes_dir=nodes_dir
-        )
-    except SystemExit as exc:
-        message = str(exc).removeprefix("error: ")
-        code = "NF_PIPELINE_IMPORT_FAILED"
-        if "has no '.pipeline'" in message:
-            code = "NF_CONFIG_MISSING_PIPELINE"
-        elif "request labels not found" in message:
-            code = "NF_REQUEST_LABEL_NOT_FOUND"
-        elif "validation" in message and "failed" in message:
-            code = "NF_VALIDATION_FAILED"
-        issues.append(_issue(code, "error", message))
-        return {"ok": False, "issues": issues}
-    except Exception as exc:
-        issues.append(_issue("NF_CONFIG_PARSE_FAILED", "error", str(exc)))
-        return {"ok": False, "issues": issues}
+    return issues
 
+
+def _build_failure_issue(exc: SystemExit) -> dict:
+    """Classify a job-compilation failure into a doctor issue code."""
+    message = str(exc).removeprefix("error: ")
+    code = "NF_PIPELINE_IMPORT_FAILED"
+    if "has no '.pipeline'" in message:
+        code = "NF_CONFIG_MISSING_PIPELINE"
+    elif "request labels not found" in message:
+        code = "NF_REQUEST_LABEL_NOT_FOUND"
+    elif "validation" in message and "failed" in message:
+        code = "NF_VALIDATION_FAILED"
+    return _issue(code, "error", message)
+
+
+def _multiple_label_issues(combos: list[_Combo]) -> list[dict]:
+    """Report nodes that one job's Pipeline labels more than once."""
+    issues = []
     for job_label, pipeline, _request in combos:
         for node in pipeline.nodes:
             labels = pipeline.labels_for(node)
@@ -614,20 +657,13 @@ def _doctor_payload(args) -> dict:
                         path=node.relative_path.as_posix(),
                     )
                 )
+    return issues
 
-    try:
-        _validate_result_paths(results_dir, combos)
-    except ValueError as exc:
-        issues.append(
-            _issue(
-                "NF_RESULT_PATH_INVALID",
-                "error",
-                str(exc),
-                suggestion="Shorten the job name, Pipeline label, or results root.",
-            )
-        )
 
-    for directory, label in ((nodes_dir, "nodes_dir"), (results_dir, "results_dir")):
+def _unwritable_root_issues(roots) -> list[dict]:
+    """Create each root and probe it with a temporary file write."""
+    issues = []
+    for directory, label in roots:
         try:
             directory.mkdir(parents=True, exist_ok=True)
             probe = directory / ".necroflow-doctor-write-test"
@@ -642,22 +678,28 @@ def _doctor_payload(args) -> dict:
                     path=str(directory),
                 )
             )
+    return issues
+
+
+def _lock_issues(nodes_dir: Path) -> list[dict]:
+    """Report a node store whose lock another process currently holds."""
     lock_path = nodes_dir / ".rip" / "necroflow.lock"
-    if lock_path.exists():
-        try:
-            with open(lock_path, "a") as fh:
-                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                fcntl.flock(fh, fcntl.LOCK_UN)
-        except OSError:
-            issues.append(
-                _issue(
-                    "NF_NODESTORE_LOCKED",
-                    "error",
-                    f"node store is locked: {nodes_dir}",
-                    path=str(lock_path),
-                )
+    if not lock_path.exists():
+        return []
+    try:
+        with open(lock_path, "a") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fh, fcntl.LOCK_UN)
+    except OSError:
+        return [
+            _issue(
+                "NF_NODESTORE_LOCKED",
+                "error",
+                f"node store is locked: {nodes_dir}",
+                path=str(lock_path),
             )
-    return {"ok": not any(i["severity"] == "error" for i in issues), "issues": issues}
+        ]
+    return []
 
 
 def _run(args) -> None:
@@ -892,35 +934,15 @@ def _write_execution_summaries(
             event = report.get(call.relative_path.as_posix())
             if event is None:
                 continue
-            values = {
-                "key": event.call_key,
-                "name": event.rule,
-                **event.status_fields(),
-            }
             interval = event.interval()
             if interval is not None:
                 cumulative_duration += event.duration_seconds()
                 command_intervals.append(interval)
-            table = tomlkit.table()
-            for key, value in values.items():
-                table[key] = value
-            outputs = tomlkit.aot()
-            for node in call.outputs:
-                output = tomlkit.table()
-                output["key"] = node.relative_path.as_posix()
-                output["name"] = node.output_name
-                output["path"] = str(node.path)
-                labels = pipeline.labels_for(node)
-                if labels:
-                    output["labels"] = labels
-                outputs.append(output)
-            table["outputs"] = outputs
-            rules_array.append(table)
+            rules_array.append(_call_summary_table(call, event, pipeline))
         data["cumulative_duration_seconds"] = cumulative_duration
         data["command_wall_seconds"] = _covered_seconds(command_intervals)
         invocation_table = tomlkit.table()
-        for key, value in invocation.items():
-            invocation_table[key] = value
+        invocation_table.update(invocation)
         data["invocation"] = invocation_table
         data["rules"] = rules_array
         combo_dir = results_dir / label
@@ -928,6 +950,24 @@ def _write_execution_summaries(
         (combo_dir / "execution.toml").write_text(tomlkit.dumps(data), encoding="utf-8")
         if reporter is not None:
             reporter(label, data.unwrap())
+
+
+def _call_summary_table(call, event, pipeline: Pipeline):
+    """Return one call's ``[[rules]]`` entry with its labelled outputs."""
+    table = tomlkit.table()
+    table.update({"key": event.call_key, "name": event.rule, **event.status_fields()})
+    outputs = tomlkit.aot()
+    for node in call.outputs:
+        output = tomlkit.table()
+        output["key"] = node.relative_path.as_posix()
+        output["name"] = node.output_name
+        output["path"] = str(node.path)
+        labels = pipeline.labels_for(node)
+        if labels:
+            output["labels"] = labels
+        outputs.append(output)
+    table["outputs"] = outputs
+    return table
 
 
 def _prune_empty_dirs(path: Path, stop: Path) -> None:
@@ -1008,7 +1048,6 @@ def _materialize_results(
         combo_dir.mkdir(parents=True, exist_ok=True)
         owned_paths = _owned_result_paths(combo_dir)
 
-        manifest = tomlkit.document()
         manifest_outputs = tomlkit.table()
         staged: list[tuple[Path, Path]] = []
         try:
@@ -1017,27 +1056,9 @@ def _materialize_results(
                 if node.path is None or not node.path.exists():
                     continue
                 rel = _result_relative_path(node, binding.label)
-                destination = combo_dir / rel
-                if (
-                    destination.exists() or destination.is_symlink()
-                ) and destination not in owned_paths:
-                    raise FileExistsError(
-                        f"refusing to overwrite unmanaged result: {destination}"
-                    )
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                temporary = destination.with_name(
-                    f".{destination.name}.necroflow-{secrets.token_hex(8)}"
+                temporary = _stage_result(
+                    node.path, combo_dir / rel, owned_paths, staged
                 )
-                staged.append((temporary, destination))
-                try:
-                    _copy_result(node.path, temporary)
-                except (OSError, subprocess.CalledProcessError) as exc:
-                    exc.add_note(
-                        f"Result publication failed for {destination}. "
-                        "Completed nodes remain cached."
-                    )
-                    raise
-
                 entry = tomlkit.table()
                 entry["path"] = rel.as_posix()
                 entry["origin_node_key"] = node.relative_path.as_posix()
@@ -1048,18 +1069,58 @@ def _materialize_results(
             for temporary, destination in staged:
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(temporary, destination)
-
-            manifest["outputs"] = manifest_outputs
-            manifest_path = combo_dir / "manifest.toml"
-            manifest_temporary = combo_dir / ".manifest.toml.necroflow"
-            manifest_temporary.write_text(tomlkit.dumps(manifest), encoding="utf-8")
-            os.replace(manifest_temporary, manifest_path)
+            _write_manifest(combo_dir, manifest_outputs)
         finally:
-            for temporary, _destination in staged:
-                if temporary.is_symlink() or temporary.is_file():
-                    temporary.unlink()
-                elif temporary.is_dir():
-                    shutil.rmtree(temporary)
+            _discard_staged(staged)
+
+
+def _stage_result(
+    source: Path,
+    destination: Path,
+    owned_paths: set[Path],
+    staged: list[tuple[Path, Path]],
+) -> Path:
+    """Copy one result to a hidden temporary beside its destination.
+
+    The pair is recorded in ``staged`` before copying so a partial copy is
+    still cleaned up.
+    """
+    if (
+        destination.exists() or destination.is_symlink()
+    ) and destination not in owned_paths:
+        raise FileExistsError(f"refusing to overwrite unmanaged result: {destination}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(
+        f".{destination.name}.necroflow-{secrets.token_hex(8)}"
+    )
+    staged.append((temporary, destination))
+    try:
+        _copy_result(source, temporary)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        exc.add_note(
+            f"Result publication failed for {destination}. "
+            "Completed nodes remain cached."
+        )
+        raise
+    return temporary
+
+
+def _write_manifest(combo_dir: Path, manifest_outputs) -> None:
+    """Atomically replace a job's ``manifest.toml``."""
+    manifest = tomlkit.document()
+    manifest["outputs"] = manifest_outputs
+    manifest_temporary = combo_dir / ".manifest.toml.necroflow"
+    manifest_temporary.write_text(tomlkit.dumps(manifest), encoding="utf-8")
+    os.replace(manifest_temporary, combo_dir / "manifest.toml")
+
+
+def _discard_staged(staged: list[tuple[Path, Path]]) -> None:
+    """Remove temporaries left behind by an incomplete publication."""
+    for temporary, _destination in staged:
+        if temporary.is_symlink() or temporary.is_file():
+            temporary.unlink()
+        elif temporary.is_dir():
+            shutil.rmtree(temporary)
 
 
 def _add_run_options(parser) -> None:

@@ -39,6 +39,7 @@ BUILTIN_COMMAND_PLACEHOLDERS = {"workdir", "constraint"}
 
 if TYPE_CHECKING:
     from necroflow.pipeline import Pipeline
+    from necroflow.rule_call import RuleCall
 
 _Params = ParamSpec("_Params")
 _ReturnT = TypeVar("_ReturnT")
@@ -179,41 +180,7 @@ def _node_input_contract(
     many = many_values[0] if many_values else None
 
     if get_origin(base) in (tuple, list):
-        collection = get_origin(base)
-        tuple_args = get_args(base)
-        if (
-            collection is tuple and len(tuple_args) == 2 and tuple_args[1] is Ellipsis
-        ) or (collection is list and len(tuple_args) == 1):
-            element_type = tuple_args[0]
-            element_members = _union_members(element_type)
-            if element_members:
-                has_nodetype = any(_is_nodetype(member) for member in element_members)
-                if has_nodetype and not all(
-                    _is_nodetype(member) for member in element_members
-                ):
-                    raise TypeError(
-                        f"Command {rule_name!r}: input {input_name!r} mixes "
-                        f"Node and non-Node {collection.__name__} element union members"
-                    )
-            if _is_nodetype(element_type) or _is_nodetype_union(element_type):
-                return _NodeInputContract(
-                    element_type, variadic=True, collection=collection, many=many
-                )
-            if many is not None:
-                raise TypeError(
-                    f"Command {rule_name!r}: input {input_name!r} uses Many with "
-                    f"a {collection.__name__} whose element type is not a Node"
-                )
-            return None
-        if many is not None or any(
-            _is_nodetype(item) or _is_nodetype_union(item) for item in tuple_args
-        ):
-            raise TypeError(
-                f"Command {rule_name!r}: input {input_name!r} uses a fixed-length "
-                "Node tuple; use tuple[Node, ...]"
-            )
-        return None
-
+        return _collection_input_contract(rule_name, input_name, base, many)
     if many is not None:
         raise TypeError(
             f"Command {rule_name!r}: input {input_name!r} uses Many on a non-variadic "
@@ -225,6 +192,46 @@ def _node_input_contract(
     if any(_is_nodetype(member) for member in members):
         value_types = tuple(member for member in members if not _is_nodetype(member))
         return _NodeInputContract(base, value_types=value_types)
+    return None
+
+
+def _collection_input_contract(
+    rule_name: str, input_name: str, base: Any, many: Many | None
+) -> _NodeInputContract | None:
+    """Classify a ``tuple``/``list`` annotation as a variadic Node group or config."""
+    collection = get_origin(base)
+    tuple_args = get_args(base)
+    is_homogeneous = (
+        collection is tuple and len(tuple_args) == 2 and tuple_args[1] is Ellipsis
+    ) or (collection is list and len(tuple_args) == 1)
+    if not is_homogeneous:
+        if many is not None or any(
+            _is_nodetype(item) or _is_nodetype_union(item) for item in tuple_args
+        ):
+            raise TypeError(
+                f"Command {rule_name!r}: input {input_name!r} uses a fixed-length "
+                "Node tuple; use tuple[Node, ...]"
+            )
+        return None
+
+    element_type = tuple_args[0]
+    element_members = _union_members(element_type)
+    if any(_is_nodetype(m) for m in element_members) and not all(
+        _is_nodetype(m) for m in element_members
+    ):
+        raise TypeError(
+            f"Command {rule_name!r}: input {input_name!r} mixes "
+            f"Node and non-Node {collection.__name__} element union members"
+        )
+    if _is_nodetype(element_type) or _is_nodetype_union(element_type):
+        return _NodeInputContract(
+            element_type, variadic=True, collection=collection, many=many
+        )
+    if many is not None:
+        raise TypeError(
+            f"Command {rule_name!r}: input {input_name!r} uses Many with "
+            f"a {collection.__name__} whose element type is not a Node"
+        )
     return None
 
 
@@ -372,13 +379,41 @@ class Command(Generic[_Params, _ReturnT]):
         self.materializer = materializer
         self.resource_defaults = dict(resource_defaults or {})
         self.resource_types = dict(resource_types or {})
-        self.constraints = dict(constraints.specs) if constraints else {}
-        overlap = self.constraints.keys() & self.resource_defaults.keys()
-        if overlap:
-            raise ValueError(f"resources declared twice: {sorted(overlap)}")
-        self.constraints.update(self.resource_defaults)
+        self.constraints = self._merged_constraints(constraints, self.resource_defaults)
         self.repeat = self._validate_repeat(repeat)
         self.info = info
+        self._init_call_schema(name, inputs, input_defaults, signature)
+        self._validate_names(name, inputs, outputs)
+        output_names = list(outputs.specs)
+        self._multi = len(output_names) > 1
+        self._return_type = (
+            namedtuple(f"{name}_outputs", output_names) if self._multi else None
+        )
+        self.docker_inputs = docker_input_names(inputs.specs)
+        self.container_capable = self._validate_command_form(
+            name, inputs, outputs, command
+        )
+
+    @staticmethod
+    def _merged_constraints(
+        constraints: Constraints | None, resource_defaults: Mapping[str, Any]
+    ) -> dict:
+        """Combine declared constraints with resource defaults, rejecting duplicates."""
+        merged = dict(constraints.specs) if constraints else {}
+        overlap = merged.keys() & resource_defaults.keys()
+        if overlap:
+            raise ValueError(f"resources declared twice: {sorted(overlap)}")
+        merged.update(resource_defaults)
+        return merged
+
+    def _init_call_schema(
+        self,
+        name: str,
+        inputs: Inputs,
+        input_defaults: Mapping[str, Any] | None,
+        signature: inspect.Signature | None,
+    ) -> None:
+        """Split inputs into positional Node and keyword config inputs with defaults."""
         contracts = {
             input_name: _node_input_contract(name, input_name, annotation)
             for input_name, annotation in inputs.specs.items()
@@ -401,43 +436,43 @@ class Command(Generic[_Params, _ReturnT]):
         self._signature = (
             signature if signature is not None else self._build_signature()
         )
+
+    def _validate_names(self, name: str, inputs: Inputs, outputs: Outputs) -> None:
+        """Reject names that collide with built-in placeholders or constraints."""
+        declared = set(inputs.specs) | set(outputs.specs)
         reserved = BUILTIN_COMMAND_PLACEHOLDERS & (
-            set(inputs.specs) | set(outputs.specs) | set(self.resource_defaults)
+            declared | set(self.resource_defaults)
         )
         if reserved:
             raise ValueError(
                 f"Command {name!r}: reserved command placeholder name used as input/output: "
                 f"{sorted(reserved)}"
             )
-        constraint_names = set(self.constraints) | {"threads"}
-        shadowed = constraint_names & (set(inputs.specs) | set(outputs.specs))
+        shadowed = (set(self.constraints) | {"threads"}) & declared
         if shadowed:
             raise ValueError(
                 f"Command {name!r}: input/output name collides with a resource "
                 f"constraint name: {sorted(shadowed)}. Rename the input/output, "
                 "or the constraint if it is declared on this rule."
             )
-        output_names = list(outputs.specs.keys())
-        self._multi = len(output_names) > 1
-        self._return_type = (
-            namedtuple(f"{name}_outputs", output_names) if self._multi else None
-        )
-        if command is not None and not isinstance(command, (str, Executable)):
+
+    def _validate_command_form(
+        self, name: str, inputs: Inputs, outputs: Outputs, command: Any
+    ) -> bool:
+        """Validate the command form and return whether it can run in a container."""
+        if isinstance(command, Executable):
+            return bool(self.docker_inputs)
+        if command is None:
+            return False
+        if not isinstance(command, str):
             raise TypeError(
                 "internal command must be an Executable, shell string, or None"
             )
-        self.docker_inputs = docker_input_names(inputs.specs)
-        container_input = None
-        if isinstance(command, Executable):
-            pass
-        elif command is not None:
-            self._validate_command(name, inputs, outputs, command, self.constraints)
-            container_input, body = split_prefix(command, self.docker_inputs)
-            if container_input is not None and not body.strip():
-                raise ValueError(f"Command {name!r}: container command body is empty")
-        self.container_capable = container_input is not None or bool(
-            isinstance(command, Executable) and self.docker_inputs
-        )
+        self._validate_command(name, inputs, outputs, command, self.constraints)
+        container_input, body = split_prefix(command, self.docker_inputs)
+        if container_input is not None and not body.strip():
+            raise ValueError(f"Command {name!r}: container command body is empty")
+        return container_input is not None
 
     @staticmethod
     def _validate_outputs(name: str, outputs: Outputs) -> None:
@@ -479,27 +514,9 @@ class Command(Generic[_Params, _ReturnT]):
             contract = contracts[name]
             if contract is None:
                 config_defaults[name] = value
-                continue
-            if not contract.hybrid:
-                raise TypeError(
-                    f"Command {self.__name__!r}: Node input {name!r} "
-                    "must not have a default"
-                )
-            if isinstance(value, Node):
-                raise TypeError(
-                    f"Command {self.__name__!r}: hybrid input {name!r} has a "
-                    "Node-valued default; managed Nodes must be supplied per Pipeline"
-                )
-            if not _matches_value_type(value, contract.element_type):
-                expected = " | ".join(
-                    sorted(_type_contract_name(item) for item in contract.value_types)
-                )
-                raise TypeError(
-                    f"Command {self.__name__!r}: default for hybrid input {name!r} "
-                    f"expected {expected}, "
-                    f"got {type(value).__name__!r}"
-                )
-            positional_defaults[name] = value
+            else:
+                self._validate_positional_default(name, contract, value)
+                positional_defaults[name] = value
 
         seen_default = False
         for name, _contract in self._pos_inputs:
@@ -511,6 +528,28 @@ class Command(Generic[_Params, _ReturnT]):
                     "default follows a positional input with a default"
                 )
         return config_defaults, positional_defaults
+
+    def _validate_positional_default(
+        self, name: str, contract: _NodeInputContract, value: Any
+    ) -> None:
+        """Allow defaults only on hybrid inputs, and only as matching plain values."""
+        if not contract.hybrid:
+            raise TypeError(
+                f"Command {self.__name__!r}: Node input {name!r} must not have a default"
+            )
+        if isinstance(value, Node):
+            raise TypeError(
+                f"Command {self.__name__!r}: hybrid input {name!r} has a "
+                "Node-valued default; managed Nodes must be supplied per Pipeline"
+            )
+        if not _matches_value_type(value, contract.element_type):
+            expected = " | ".join(
+                sorted(_type_contract_name(item) for item in contract.value_types)
+            )
+            raise TypeError(
+                f"Command {self.__name__!r}: default for hybrid input {name!r} "
+                f"expected {expected}, got {type(value).__name__!r}"
+            )
 
     def _build_signature(self) -> inspect.Signature:
         """Build the args/kwargs signature that ``__call__`` binds against.
@@ -551,36 +590,32 @@ class Command(Generic[_Params, _ReturnT]):
     @staticmethod
     def _validate_command(name, inputs, outputs, command, constraints):
         """Ensure every static-command placeholder has a declared source."""
-        pieces = [command]
         placeholders: set[str] = set()
         constraint_placeholders: set[str] = set()
-        for piece in pieces:
-            for _literal, field_name, format_spec, _conversion in Formatter().parse(
-                piece
-            ):
-                if field_name is None:
-                    continue
-                if field_name == "constraint":
-                    if format_spec:
-                        constraint_placeholders.add(format_spec)
-                    else:
-                        placeholders.add(field_name)
-                    continue
-                contract = (
-                    _node_input_contract(name, field_name, inputs.specs[field_name])
-                    if field_name in inputs.specs
-                    else None
-                )
-                if contract is not None and contract.variadic:
-                    from necroflow.rule_call import _ShellArguments
+        for _literal, field_name, format_spec, conversion in Formatter().parse(command):
+            if field_name is None:
+                continue
+            if field_name == "constraint":
+                if format_spec:
+                    constraint_placeholders.add(format_spec)
+                else:
+                    placeholders.add(field_name)
+                continue
+            contract = (
+                _node_input_contract(name, field_name, inputs.specs[field_name])
+                if field_name in inputs.specs
+                else None
+            )
+            if contract is not None and contract.variadic:
+                from necroflow.rule_call import _ShellArguments
 
-                    _ShellArguments.parse_spec(format_spec)
-                    if _conversion is not None:
-                        raise ValueError(
-                            "tuple placeholders do not support !s, !r, or !a conversions"
-                        )
-                # Keep the top-level field name for advanced format expressions.
-                placeholders.add(field_name.split(".", 1)[0].split("[", 1)[0])
+                _ShellArguments.parse_spec(format_spec)
+                if conversion is not None:
+                    raise ValueError(
+                        "tuple placeholders do not support !s, !r, or !a conversions"
+                    )
+            # Keep the top-level field name for advanced format expressions.
+            placeholders.add(field_name.split(".", 1)[0].split("[", 1)[0])
         constraint_names = set(constraints) | {"threads"}
         all_names = (
             set(inputs.specs)
@@ -621,60 +656,64 @@ class Command(Generic[_Params, _ReturnT]):
 
     def _validate_positional_inputs(self, pipeline, args: tuple[Any, ...]) -> None:
         """Validate positional Node, variadic, and hybrid values."""
-        name = self.__name__
         for (pname, contract), value in zip(self._pos_inputs, args):
-            if not contract.variadic and not isinstance(value, Node):
-                if contract.hybrid and _matches_value_type(
-                    value, contract.element_type
-                ):
-                    continue
-                if not contract.hybrid:
-                    raise TypeError(
-                        f"{name}: {pname!r} expected Node, "
-                        f"got {type(value).__name__!r}"
-                    )
-                raise TypeError(
-                    f"{name}: {pname!r} expected "
-                    f"{_type_contract_name(contract.element_type)}, "
-                    f"got {type(value).__name__!r}"
-                )
+            for position, parent in self._positional_parents(pname, contract, value):
+                self._validate_parent(pipeline, position, parent, contract)
 
-            values: tuple[Any, ...]
-            if contract.variadic:
-                if not isinstance(value, contract.collection):
-                    raise TypeError(
-                        f"{name}: {pname!r} expected {contract.collection.__name__} of Nodes, "
-                        f"got {type(value).__name__!r}"
-                    )
-                values = tuple(value)
-                minimum = contract.many.min if contract.many is not None else 0
-                maximum = contract.many.max if contract.many is not None else None
-                if len(values) < minimum or (
-                    maximum is not None and len(values) > maximum
-                ):
-                    upper = "unbounded" if maximum is None else str(maximum)
-                    raise ValueError(
-                        f"{name}: {pname!r} expected between {minimum} and {upper} "
-                        f"Nodes, got {len(values)}"
-                    )
-            else:
-                values = (value,)
+    def _positional_parents(
+        self, pname: str, contract: _NodeInputContract, value: Any
+    ) -> list[tuple[str, Any]]:
+        """Return ``(position, value)`` pairs to check as parent Nodes.
 
-            for index, parent in enumerate(values):
-                position = f"{pname}[{index}]" if contract.variadic else pname
-                if not isinstance(parent, Node):
-                    raise TypeError(
-                        f"{name}: {position!r} expected Node, "
-                        f"got {type(parent).__name__!r}"
-                    )
-                if not _matches_node_type(type(parent), contract.element_type):
-                    got = type(parent).__name__ if type(parent) else "None"
-                    raise TypeError(
-                        f"{name}: {position!r} expected "
-                        f"{_type_contract_name(contract.element_type)}, got {got}"
-                    )
-                if parent.rule_call.dag is not pipeline.dag:
-                    raise ValueError(f"{name}: {position!r} belongs to a different DAG")
+        A hybrid input given a matching plain value has no parents.
+        """
+        name = self.__name__
+        if not contract.variadic:
+            if isinstance(value, Node):
+                return [(pname, value)]
+            if contract.hybrid and _matches_value_type(value, contract.element_type):
+                return []
+            expected = (
+                _type_contract_name(contract.element_type)
+                if contract.hybrid
+                else "Node"
+            )
+            raise TypeError(
+                f"{name}: {pname!r} expected {expected}, got {type(value).__name__!r}"
+            )
+        if not isinstance(value, contract.collection):
+            raise TypeError(
+                f"{name}: {pname!r} expected {contract.collection.__name__} of Nodes, "
+                f"got {type(value).__name__!r}"
+            )
+        values = tuple(value)
+        minimum = contract.many.min if contract.many is not None else 0
+        maximum = contract.many.max if contract.many is not None else None
+        if len(values) < minimum or (maximum is not None and len(values) > maximum):
+            upper = "unbounded" if maximum is None else str(maximum)
+            raise ValueError(
+                f"{name}: {pname!r} expected between {minimum} and {upper} "
+                f"Nodes, got {len(values)}"
+            )
+        return [(f"{pname}[{index}]", parent) for index, parent in enumerate(values)]
+
+    def _validate_parent(
+        self, pipeline, position: str, parent: Any, contract: _NodeInputContract
+    ) -> None:
+        """Check one parent is a Node of the declared type in this Pipeline's DAG."""
+        name = self.__name__
+        if not isinstance(parent, Node):
+            raise TypeError(
+                f"{name}: {position!r} expected Node, got {type(parent).__name__!r}"
+            )
+        if not _matches_node_type(type(parent), contract.element_type):
+            got = type(parent).__name__ if type(parent) else "None"
+            raise TypeError(
+                f"{name}: {position!r} expected "
+                f"{_type_contract_name(contract.element_type)}, got {got}"
+            )
+        if parent.rule_call.dag is not pipeline.dag:
+            raise ValueError(f"{name}: {position!r} belongs to a different DAG")
 
     def _validate_config_values(self, config: dict[str, Any]) -> None:
         """Check supplied config values against runtime-checkable annotations."""
@@ -750,23 +789,40 @@ class Command(Generic[_Params, _ReturnT]):
 
     def __call__(self, *args: Any, **kwargs: Any) -> _ReturnT:
         """Compile using an explicit Pipeline or the active workflow context."""
-        from necroflow.pipeline import Pipeline
-
         if _current_build.get() is not None:
             raise RuntimeError(
                 "commands cannot be called inside command declarations; compose them in a workflow"
             )
+        pipeline, args = self._target_pipeline(args)
+        pipeline._assert_open()
+        bound = self._bind_call(args, kwargs)
+        node_args, config = self._validated_inputs(pipeline, bound)
+        resource_requests = self._resource_requests(pipeline, bound)
+        nodes = self._compile_outputs(pipeline, node_args, config, resource_requests)
+        if isinstance(self.command, Executable):
+            nodes = self._construct(
+                pipeline, nodes[0].rule_call, bound, resource_requests
+            )
+        return self._shape_outputs(nodes)
+
+    def _target_pipeline(self, args: tuple) -> tuple[Pipeline, tuple]:
+        """Split an explicit leading Pipeline off ``args`` or use the active one."""
+        from necroflow.pipeline import Pipeline
+
         if args and isinstance(args[0], Pipeline):
-            pipeline, args = args[0], args[1:]
-        else:
-            pipeline = _active_pipeline.get()
+            return args[0], args[1:]
+        pipeline = _active_pipeline.get()
         if pipeline is None:
             raise RuntimeError(
                 f"{self.__name__}: Command calls require an active @workflow or "
                 "an explicit Pipeline as the first argument."
             )
-        pipeline._assert_open()
-        bound = self._bind_call(args, kwargs)
+        return pipeline, args
+
+    def _validated_inputs(
+        self, pipeline: Pipeline, bound: dict[str, Any]
+    ) -> tuple[tuple, dict[str, Any]]:
+        """Return validated positional Node arguments and keyword config values."""
         # Snapshot caller-owned lists; bodies receive their own correctly typed copy.
         for name, contract in self._pos_inputs:
             if (
@@ -775,47 +831,55 @@ class Command(Generic[_Params, _ReturnT]):
                 and isinstance(bound[name], list)
             ):
                 bound[name] = list(bound[name])
-        args = tuple(bound[name] for name, _contract in self._pos_inputs)
+        node_args = tuple(bound[name] for name, _contract in self._pos_inputs)
         config = {name: bound[name] for name in self._kw_inputs}
-        self._validate_positional_inputs(pipeline, args)
+        self._validate_positional_inputs(pipeline, node_args)
         self._validate_config_values(config)
-        resource_requests = dict(self.constraints)
-        resource_requests.update(
+        return node_args, config
+
+    def _resource_requests(
+        self, pipeline: Pipeline, bound: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Resolve declared constraints and bound resources against DAG caps."""
+        requests = dict(self.constraints)
+        requests.update(
             {
                 name: resource_value(name, bound[name], self.resource_types.get(name))
                 for name in self.resource_defaults
             }
         )
-        resource_requests = pipeline.dag.resource_requests(self, resource_requests)
-        if (
-            isinstance(self.command, Executable)
-            and resource_requests.get("threads") == "all"
-        ):
+        requests = pipeline.dag.resource_requests(self, requests)
+        if isinstance(self.command, Executable) and requests.get("threads") == "all":
             raise ValueError(
                 "executable commands require concrete threads; replace 'all' with an integer"
             )
-        nodes = self._compile_outputs(pipeline, args, config, resource_requests)
-        if isinstance(self.command, Executable):
-            call = nodes[0].rule_call
-            execution_bound = inspect.BoundArguments(
-                self._signature,
-                {
-                    **bound,
-                    **{
-                        name: resource_requests[name] for name in self.resource_defaults
-                    },
-                },
-            )
-            call.command = Construction(self.command, call).execute(execution_bound)
-            container, template = split_prefix(call.command, self.docker_inputs)
-            if not template.strip():
-                raise ValueError("shell container command body is empty")
-            self._validate_command(
-                self.__name__, self.inputs, self.outputs, template, resource_requests
-            )
-            canonical = pipeline.dag.intern(call)
-            nodes = [canonical.output_nodes[name] for name in self.outputs.specs]
-        return self._shape_outputs(nodes)
+        return requests
+
+    def _construct(
+        self,
+        pipeline: Pipeline,
+        call: RuleCall,
+        bound: dict[str, Any],
+        resource_requests: dict[str, Any],
+    ) -> list[Node]:
+        """Run the executable body, validate its template, and intern the call."""
+        assert isinstance(self.command, Executable)
+        execution_bound = inspect.BoundArguments(
+            self._signature,
+            {
+                **bound,
+                **{name: resource_requests[name] for name in self.resource_defaults},
+            },
+        )
+        call.command = Construction(self.command, call).execute(execution_bound)
+        _container, template = split_prefix(call.command, self.docker_inputs)
+        if not template.strip():
+            raise ValueError("shell container command body is empty")
+        self._validate_command(
+            self.__name__, self.inputs, self.outputs, template, resource_requests
+        )
+        canonical = pipeline.dag.intern(call)
+        return [canonical.output_nodes[name] for name in self.outputs.specs]
 
 
 def _decorated_input_defaults(fn: Callable, input_names: set[str]) -> dict[str, Any]:
@@ -853,7 +917,7 @@ def command(fn=None, /, *, repeat: int = 1, **constraints):
         raise TypeError("Use @command with outputs(...) and shell(...) in the body")
 
     def decorate(fn):
-        parsed = parse_declaration(fn, inline=True)
+        parsed = parse_declaration(fn)
         return Command._create(
             name=parsed.name,
             inputs=Inputs(**parsed.inputs),
