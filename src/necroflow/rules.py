@@ -372,13 +372,41 @@ class Command(Generic[_Params, _ReturnT]):
         self.materializer = materializer
         self.resource_defaults = dict(resource_defaults or {})
         self.resource_types = dict(resource_types or {})
-        self.constraints = dict(constraints.specs) if constraints else {}
-        overlap = self.constraints.keys() & self.resource_defaults.keys()
-        if overlap:
-            raise ValueError(f"resources declared twice: {sorted(overlap)}")
-        self.constraints.update(self.resource_defaults)
+        self.constraints = self._merged_constraints(constraints, self.resource_defaults)
         self.repeat = self._validate_repeat(repeat)
         self.info = info
+        self._init_call_schema(name, inputs, input_defaults, signature)
+        self._validate_names(name, inputs, outputs)
+        output_names = list(outputs.specs)
+        self._multi = len(output_names) > 1
+        self._return_type = (
+            namedtuple(f"{name}_outputs", output_names) if self._multi else None
+        )
+        self.docker_inputs = docker_input_names(inputs.specs)
+        self.container_capable = self._validate_command_form(
+            name, inputs, outputs, command
+        )
+
+    @staticmethod
+    def _merged_constraints(
+        constraints: Constraints | None, resource_defaults: Mapping[str, Any]
+    ) -> dict:
+        """Combine declared constraints with resource defaults, rejecting duplicates."""
+        merged = dict(constraints.specs) if constraints else {}
+        overlap = merged.keys() & resource_defaults.keys()
+        if overlap:
+            raise ValueError(f"resources declared twice: {sorted(overlap)}")
+        merged.update(resource_defaults)
+        return merged
+
+    def _init_call_schema(
+        self,
+        name: str,
+        inputs: Inputs,
+        input_defaults: Mapping[str, Any] | None,
+        signature: inspect.Signature | None,
+    ) -> None:
+        """Split inputs into positional Node and keyword config inputs with defaults."""
         contracts = {
             input_name: _node_input_contract(name, input_name, annotation)
             for input_name, annotation in inputs.specs.items()
@@ -401,43 +429,43 @@ class Command(Generic[_Params, _ReturnT]):
         self._signature = (
             signature if signature is not None else self._build_signature()
         )
+
+    def _validate_names(self, name: str, inputs: Inputs, outputs: Outputs) -> None:
+        """Reject names that collide with built-in placeholders or constraints."""
+        declared = set(inputs.specs) | set(outputs.specs)
         reserved = BUILTIN_COMMAND_PLACEHOLDERS & (
-            set(inputs.specs) | set(outputs.specs) | set(self.resource_defaults)
+            declared | set(self.resource_defaults)
         )
         if reserved:
             raise ValueError(
                 f"Command {name!r}: reserved command placeholder name used as input/output: "
                 f"{sorted(reserved)}"
             )
-        constraint_names = set(self.constraints) | {"threads"}
-        shadowed = constraint_names & (set(inputs.specs) | set(outputs.specs))
+        shadowed = (set(self.constraints) | {"threads"}) & declared
         if shadowed:
             raise ValueError(
                 f"Command {name!r}: input/output name collides with a resource "
                 f"constraint name: {sorted(shadowed)}. Rename the input/output, "
                 "or the constraint if it is declared on this rule."
             )
-        output_names = list(outputs.specs.keys())
-        self._multi = len(output_names) > 1
-        self._return_type = (
-            namedtuple(f"{name}_outputs", output_names) if self._multi else None
-        )
-        if command is not None and not isinstance(command, (str, Executable)):
+
+    def _validate_command_form(
+        self, name: str, inputs: Inputs, outputs: Outputs, command: Any
+    ) -> bool:
+        """Validate the command form and return whether it can run in a container."""
+        if isinstance(command, Executable):
+            return bool(self.docker_inputs)
+        if command is None:
+            return False
+        if not isinstance(command, str):
             raise TypeError(
                 "internal command must be an Executable, shell string, or None"
             )
-        self.docker_inputs = docker_input_names(inputs.specs)
-        container_input = None
-        if isinstance(command, Executable):
-            pass
-        elif command is not None:
-            self._validate_command(name, inputs, outputs, command, self.constraints)
-            container_input, body = split_prefix(command, self.docker_inputs)
-            if container_input is not None and not body.strip():
-                raise ValueError(f"Command {name!r}: container command body is empty")
-        self.container_capable = container_input is not None or bool(
-            isinstance(command, Executable) and self.docker_inputs
-        )
+        self._validate_command(name, inputs, outputs, command, self.constraints)
+        container_input, body = split_prefix(command, self.docker_inputs)
+        if container_input is not None and not body.strip():
+            raise ValueError(f"Command {name!r}: container command body is empty")
+        return container_input is not None
 
     @staticmethod
     def _validate_outputs(name: str, outputs: Outputs) -> None:
