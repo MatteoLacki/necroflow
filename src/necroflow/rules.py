@@ -853,7 +853,7 @@ def command(fn=None, /, *, repeat: int = 1, **constraints):
         raise TypeError("Use @command with outputs(...) and shell(...) in the body")
 
     def decorate(fn):
-        parsed = parse_declaration(fn, inline=True)
+        parsed = parse_declaration(fn)
         return Command._create(
             name=parsed.name,
             inputs=Inputs(**parsed.inputs),
