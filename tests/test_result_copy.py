@@ -78,7 +78,13 @@ def test_copy_preserves_directory_contents_links_executable_and_mtime(tmp_path):
     assert copied.stat().st_mode & 0o100
     assert copied.stat().st_mtime_ns == executable.stat().st_mtime_ns
     assert not copied.samefile(executable)
-    assert (destination / "hardlink").samefile(copied)
+    hardlink = destination / "hardlink"
+    if sys.platform == "darwin":
+        # BSD cp cannot preserve hard links; each one becomes an independent clone.
+        assert hardlink.read_bytes() == copied.read_bytes()
+        assert not hardlink.samefile(copied)
+    else:
+        assert hardlink.samefile(copied)
     assert (destination / "symlink").readlink() == Path("run")
     assert (destination / "dangling").readlink() == Path("missing")
     assert (destination / "empty").is_dir()
