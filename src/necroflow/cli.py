@@ -934,35 +934,15 @@ def _write_execution_summaries(
             event = report.get(call.relative_path.as_posix())
             if event is None:
                 continue
-            values = {
-                "key": event.call_key,
-                "name": event.rule,
-                **event.status_fields(),
-            }
             interval = event.interval()
             if interval is not None:
                 cumulative_duration += event.duration_seconds()
                 command_intervals.append(interval)
-            table = tomlkit.table()
-            for key, value in values.items():
-                table[key] = value
-            outputs = tomlkit.aot()
-            for node in call.outputs:
-                output = tomlkit.table()
-                output["key"] = node.relative_path.as_posix()
-                output["name"] = node.output_name
-                output["path"] = str(node.path)
-                labels = pipeline.labels_for(node)
-                if labels:
-                    output["labels"] = labels
-                outputs.append(output)
-            table["outputs"] = outputs
-            rules_array.append(table)
+            rules_array.append(_call_summary_table(call, event, pipeline))
         data["cumulative_duration_seconds"] = cumulative_duration
         data["command_wall_seconds"] = _covered_seconds(command_intervals)
         invocation_table = tomlkit.table()
-        for key, value in invocation.items():
-            invocation_table[key] = value
+        invocation_table.update(invocation)
         data["invocation"] = invocation_table
         data["rules"] = rules_array
         combo_dir = results_dir / label
@@ -970,6 +950,24 @@ def _write_execution_summaries(
         (combo_dir / "execution.toml").write_text(tomlkit.dumps(data), encoding="utf-8")
         if reporter is not None:
             reporter(label, data.unwrap())
+
+
+def _call_summary_table(call, event, pipeline: Pipeline):
+    """Return one call's ``[[rules]]`` entry with its labelled outputs."""
+    table = tomlkit.table()
+    table.update({"key": event.call_key, "name": event.rule, **event.status_fields()})
+    outputs = tomlkit.aot()
+    for node in call.outputs:
+        output = tomlkit.table()
+        output["key"] = node.relative_path.as_posix()
+        output["name"] = node.output_name
+        output["path"] = str(node.path)
+        labels = pipeline.labels_for(node)
+        if labels:
+            output["labels"] = labels
+        outputs.append(output)
+    table["outputs"] = outputs
+    return table
 
 
 def _prune_empty_dirs(path: Path, stop: Path) -> None:
