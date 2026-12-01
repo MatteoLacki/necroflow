@@ -424,15 +424,7 @@ def run(
     scheduler = fifo_scheduler if scheduler is None else scheduler
     _validate_scheduler(scheduler)
     runner = run_call if rule_call_runner is None else rule_call_runner
-    caps = {
-        name: normalize_resource(name, value)
-        for name, value in {
-            "threads": default_thread_cap(),
-            **(resource_caps or {}),
-        }.items()
-    }
-    if caps["threads"] == "all":
-        caps["threads"] = default_thread_cap()
+    caps = _normalized_caps(resource_caps)
     dag.bind_thread_cap(caps["threads"])
 
     dag.validate_resources()
@@ -463,3 +455,19 @@ def run(
 
     execution.raise_failures()
     return execution.report
+
+
+def _normalized_caps(
+    resource_caps: dict[str, int | float] | None,
+) -> dict[str, int | float]:
+    """Normalize caps, defaulting ``threads`` (and resolving ``"all"``) to the CPU cap."""
+    caps = {
+        name: normalize_resource(name, value)
+        for name, value in {
+            "threads": default_thread_cap(),
+            **(resource_caps or {}),
+        }.items()
+    }
+    if caps["threads"] == "all":
+        caps["threads"] = default_thread_cap()
+    return caps
