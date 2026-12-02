@@ -61,7 +61,7 @@ for a runnable example.
 Fingerprint v4 computes two full SHA-256 identities but uses only the complete call identity in paths:
 
 - `rule_hash` describes the local recipe: rule name, command or built-in recipe
-  identity, declared input contracts, output contracts, filenames, and Command mutability.
+  identity, declared input types, and output types with filenames.
 - `provenance_hash` describes one invocation: the `rule_hash`, effective config,
   selected shell, and ordered parent identities, including their provenance hashes and output names.
 

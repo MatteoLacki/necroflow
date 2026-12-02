@@ -201,16 +201,21 @@ declared schema fail before fingerprinting or DAG interning. The caller's
 `Command.__call__` coordinates the phases through focused methods:
 
 ```python
-# After resolving the explicit or scoped Pipeline:
+pipeline, args = self._target_pipeline(args)  # explicit or active Pipeline
 pipeline._assert_open()
 bound = self._bind_call(args, kwargs)
-args = tuple(bound[name] for name, _contract in self._pos_inputs)
-config = {name: bound[name] for name in self._kw_inputs}
-self._validate_positional_inputs(pipeline, args)
-self._validate_config_values(config)
-nodes = self._compile_outputs(pipeline, args, config)
+node_args, config = self._validated_inputs(pipeline, bound)
+resource_requests = self._resource_requests(pipeline, bound)
+nodes = self._compile_outputs(pipeline, node_args, config, resource_requests)
+if isinstance(self.command, Executable):
+    nodes = self._construct(pipeline, nodes[0].rule_call, bound, resource_requests)
 return self._shape_outputs(nodes)
 ```
+
+`_validated_inputs` also snapshots caller-owned list inputs and runs the Node and
+config validation. `_compile_outputs` interns immediately for built-in recipes;
+for executable declarations it creates an unregistered call, and `_construct`
+runs the body and interns after the template is validated.
 
 The validated values retain their named logical shape. Config contains every
 effective config default as a concrete value. A fixed pure Node input stores one
@@ -219,16 +224,12 @@ partitioned by its runtime branch: Nodes enter `node_inputs`; plain values enter
 `input_values` under the same declared name:
 
 ```python
-node_inputs = {
-    name: value
-    for (name, contract), value in zip(self._pos_inputs, args)
-    if contract.variadic or isinstance(value, Node)
-}
-input_values = {
-    name: value
-    for (name, contract), value in zip(self._pos_inputs, args)
-    if not contract.variadic and not isinstance(value, Node)
-}
+node_inputs, input_values = {}, {}
+for (name, contract), value in zip(self._pos_inputs, node_args):
+    if contract.variadic or isinstance(value, Node):
+        node_inputs[name] = tuple(value) if contract.variadic else value
+    else:
+        input_values[name] = value
 ```
 
 `RuleCall.parents` flattens those values only for graph traversal, preserving
@@ -257,8 +258,7 @@ call = RuleCall(
 before the constructor call above returns; there is no separate compilation step
 and no window where they are unset. It first hashes the configuration-independent
 local recipe into `rule_hash`. That payload contains the rule name, command or
-built-in recipe identity, declared input types, and each output's type, filename,
-and mutability. `declared_rule_hash(rule)` can therefore compute it without a job
+built-in recipe identity, declared input types, and each output's type and filename. `declared_rule_hash(rule)` can therefore compute it without a job
 config or DAG.
 
 It then hashes one configured invocation into `provenance_hash` from the local
@@ -352,7 +352,9 @@ provenance hash.
 If no call exists, the DAG registers the candidate and all outputs atomically.
 If the key already exists, the DAG returns the existing RuleCall and its
 existing Node objects. Conflicting output declarations for one call path are a
-provenance-hash collision and raise an error.
+provenance-hash collision and raise an error. Interning also raises `ValueError`
+when an equivalent call carries different resource requests (for rules with
+resource defaults) or when an output path is already registered.
 
 Consequently, equivalent calls through differently prefixed views—or through
 different root Pipelines sharing a DAG—return identical objects during workflow
@@ -511,8 +513,6 @@ include the failure events.
 
 Identity, paths, interning, and RuleCall order are eager. Cache classification, command realization, materialization, and result copying happen after construction.
 
-[Previous: Rules and Typed Outputs](rules.md) | [README](../README.md) | [Next: Generated Config Files](generated-config-files.md)
-
 ## Executable shell construction
 
 Declarations support `import necroflow as nf`, including `@nf.command`,
@@ -598,3 +598,5 @@ text during execution. Owner validation, construction boundaries, resource polic
 and execution follow the normal Command lifecycle. No registry or label-derived
 identity is introduced. The former `@text_file` decorator is removed; migrating
 its named declarations changes rule names and therefore cached artifact paths.
+
+[Previous: Rules and Typed Outputs](rules.md) | [README](../README.md) | [Next: Generated Config Files](generated-config-files.md)

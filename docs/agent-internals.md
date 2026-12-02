@@ -150,7 +150,7 @@ src/necroflow/
                        dependency metadata
   contexts.py        — immutable NamedValues mapping
   containers.py      — Docker config value, `{env}:` command prefix, docker run argv
-  fingerprints.py    — canonical v4 rule/provenance hashes and callable AST identity
+  fingerprints.py    — canonical v4 rule/provenance hashes and recipe identity (shell template, built-in recipe, executable body AST)
   rules.py           — Command internals plus command, typed text-file creation and symlink ingestion,
                        parse_resource with SI/binary suffixes, threads="all" resolution
   schedulers.py      — RuleCall Scheduler protocol and fifo_scheduler
