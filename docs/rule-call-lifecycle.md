@@ -404,6 +404,7 @@ affect equality or hashing. Address fields must not be reassigned after creation
 Attribute and item assignment share one namespace:
 
 ```python
+S = P.subpipeline("samples/A")  # a view of root Pipeline P
 S.bam = node
 assert S.bam is S["bam"]
 assert S.bam is P["samples/A/bam"]
