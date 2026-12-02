@@ -1,3 +1,4 @@
 exclude:
   - examples/output/
   - experiments/
+  - docs/*.md
