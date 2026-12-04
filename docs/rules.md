@@ -657,7 +657,7 @@ see [external dataset ingestion](caching.md#external-dataset-ingestion).
 
 For custom rule names or input/output names use `symlink_file_rule(...)`.
 `@symlink_file` has been removed; replace its declarations/calls with the helper.
-Generated rule identities can change existing cache addresses.
+Generated rule identities can change existing provenance folders.
 
 ## Multi-output rules
 

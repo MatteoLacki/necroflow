@@ -63,7 +63,6 @@ from necroflow.planning import plan_execution
 from necroflow.preflight import check_ready
 from necroflow.rule_call import ancestor_call_keys, provenance_config
 from necroflow.rules import default_thread_cap
-from necroflow.gc import collect
 
 
 @dataclass(frozen=True)
@@ -484,7 +483,7 @@ def _provenance_payload(path: Path) -> dict:
     return {
         "path": str(path),
         "rule": doc.get("rule", ""),
-        "rule_hash": identity.get("rule_hash", ""),
+        "location": identity.get("location", ""),
         "provenance_hash": identity.get("provenance_hash", ""),
         "config": _json_ready(provenance_config(doc)),
         "resources": _json_ready(doc.get("resources", {})),
@@ -508,7 +507,6 @@ def _explain_payload(args) -> dict:
         hasher=_load_hasher(args.hasher),
         hash_threads=thread_cap,
         hash_untrusted_parents=False,
-        reuse_unchanged=args.reuse_unchanged,
     )
     active = plan.active
     active_keys = plan.active_keys
@@ -762,7 +760,6 @@ def _run(args) -> None:
         dry_run=args.dry_run,
         forced_stale_call_keys=forced_stale_call_keys,
         on_complete=None if args.dry_run else materialize,
-        reuse_unchanged=args.reuse_unchanged,
     )
 
 
@@ -777,7 +774,6 @@ def _run_preflight(args, dag, forced_stale_call_keys) -> None:
         hasher=_load_hasher(args.hasher),
         hash_threads=thread_cap,
         hash_untrusted_parents=False,
-        reuse_unchanged=args.reuse_unchanged,
     )
     findings = check_ready(plan)
     for finding in findings:
@@ -786,16 +782,6 @@ def _run_preflight(args, dag, forced_stale_call_keys) -> None:
         print("preflight: ok")
     if any(finding["severity"] == "error" for finding in findings):
         raise SystemExit(1)
-
-
-def _gc(args) -> None:
-    """Collect unreachable node-store entries according to current rules."""
-    collect(
-        args.nodes_dir,
-        args.gc_rules_script,
-        yes=args.yes,
-        prune_unknown_rules=args.prune_unknown_rules,
-    )
 
 
 def _graph(args) -> None:
@@ -842,7 +828,7 @@ def _provenance(args) -> None:
         return
     print(f"path = {path}")
     print(f"rule = {payload.get('rule', '')}")
-    print(f"rule_hash = {payload.get('rule_hash', '')}")
+    print(f"location = {payload.get('location', '')}")
     print(f"provenance_hash = {payload.get('provenance_hash', '')}")
     config = payload.get("config", {})
     if config:
@@ -893,6 +879,8 @@ def _explain(args) -> None:
             print(f"  output: {label} -> {output.get('path')}")
         for reason in call.get("reasons", []):
             print("  reason:", reason["kind"])
+            for name, change in reason.get("changes", {}).items():
+                print(f"    {name}: {change['before']!r} -> {change['after']!r}")
 
 
 def _guide(args) -> None:
@@ -1213,12 +1201,6 @@ def _add_run_options(parser) -> None:
         help="Continue past failures and collect all errors at the end.",
     )
     parser.add_argument(
-        "--reuse-unchanged",
-        action="store_true",
-        help="Reuse cached consumers when rebuilt parents produce identical bytes. "
-        "By default, rebuilding a call reruns all active descendants.",
-    )
-    parser.add_argument(
         "--autoclean",
         action="store_true",
         help="Delete orphan outputs before execution and intermediates as soon as they are no longer needed.",
@@ -1373,21 +1355,6 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Call a local Python function with (job_label, execution_summary) after each job.",
     )
     run_parser.set_defaults(func=_run)
-
-    gc_parser = subparsers.add_parser(
-        "gc", help="Delete cache entries outside the declared rule scope"
-    )
-    gc_parser.add_argument("--nodes-dir", type=Path, default=Path("nodes"))
-    gc_parser.add_argument(
-        "--gc-rules-script", required=True, type=Path, metavar="PATH.py"
-    )
-    gc_parser.add_argument(
-        "--prune-unknown-rules",
-        action="store_true",
-        help="also collect nodes whose rule name the script never declares",
-    )
-    gc_parser.add_argument("-y", "--yes", action="store_true")
-    gc_parser.set_defaults(func=_gc)
     return parser
 
 
@@ -1402,7 +1369,6 @@ def main(argv=None) -> None:
         "doctor",
         "explain",
         "run",
-        "gc",
     }
     if argv and argv[0] not in commands:
         argv = ["run", *argv]

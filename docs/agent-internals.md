@@ -30,21 +30,24 @@ These have been true since the June refactors and are load-bearing design decisi
   The concurrency lock is `fcntl.flock` on
   `.rip/necroflow.lock` — one instance per node store.
 - **Content-addressed, not time-addressed.** Each consumer records `consumed_hash` for
-  every immutable parent output in `dependencies.toml`. Current hashes use an mtime-gated fast path
-  through `.rip/{filename}.hash`; externally edited outputs are rehashed once, as node-store lock
+  every immutable parent output in `dependencies.toml`. Current hashes trust `.rip/{filename}.hash` while
+  the output's stat signature equals `.rip/{filename}.stat`; externally edited outputs are rehashed once, as node-store lock
   holders (real and dry runs) store the refreshed digest. `explain` never hashes them; it reports
-  their consumers as undecided. By default, rebuilding a RuleCall reruns every active
-  descendant, even with identical bytes. `--reuse-unchanged` / `reuse_unchanged=True`
-  opts into preserving consumers whose recorded parent hashes still match.
+  their consumers as undecided. Rebuilding a RuleCall does not by itself rerun its
+  descendants: consumers whose recorded parent hashes still match stay cached.
 - **Content hashers are pluggable.** Default BLAKE3; `sha256` built in; `--hasher file.py:Class`
   (a `name` plus `hash_path(path, threads)`). Every stored digest is tagged `<name>:<hex>`, and a
   consumed hash from another hasher counts as missing, so switching hashers reruns each consumer
   once and can never produce a false match. Output hashes use the call's own `threads`; planning
   uses the `-c` cap before anything runs and only the free threads mid-run.
-- **Complete call hashes name directories.** Fingerprint v4 uses framed canonical values and paths
-  `{rule}/{provenance_hash}/{filename}`. The stored rule hash covers recipe structure; the provenance hash includes
-  it plus config, shell, parent lineage, and selected mixed-input plain values. Co-outputs share
-  one canonical `RuleCall`, both hashes, workdir, and realized command. Constraints and
+- **The provenance hash names directories; the recipe is compared.** Identity format v5 hashes
+  framed canonical values into paths `{rule}/{provenance_hash}/{filename}`: rule name and location
+  (`Command.location`), arguments by position with defaults filled in, and parents by provenance
+  hash plus output position. The recipe (unfilled template or built-in recipe identity, parameter
+  names, shell path, container policy) is stored in `.rip/dependencies.toml`; a difference is
+  STALE `recipe_changed` and reruns in place. Same name and location with different outputs or
+  recipes in one DAG raises at interning. Co-outputs share one canonical `RuleCall`, the
+  provenance hash, workdir, and realized command. Constraints and
   `repeat` remain excluded. Fingerprinting is framework-owned.
 - **Identity via `node.relative_path`, never `id()`.** It is a `Path` relative to
   `dag.nodes_dir` and is stable across node-store roots. Use it for adjacency, visited sets,
@@ -133,7 +136,7 @@ def my_scheduler(ready: list[RuleCall], remaining: list[RuleCall],
 
 `necroflow.executor.run(dag, resource_caps=None, scheduler=None, keep_going=False,
 autoclean=False, dry_run=False, rule_call_runner=None, forced_stale_call_keys=None,
-on_complete=None, hasher=None, reuse_unchanged=False)
+on_complete=None, hasher=None)
 -> dict[str, RuleCallExecution]`
 
 Dict keyed by `call.relative_path.as_posix()`. `DAG.run()` forwards all kwargs and stores same
@@ -150,11 +153,11 @@ src/necroflow/
                        dependency metadata
   contexts.py        — immutable NamedValues mapping
   containers.py      — Docker config value, `{env}:` command prefix, docker run argv
-  fingerprints.py    — canonical v4 rule/provenance hashes and recipe identity (shell template, built-in recipe, executable body AST)
+  fingerprints.py    — canonical value encoding and the identity format/domain for provenance hashes
   rules.py           — Command internals plus command, typed text-file creation and symlink ingestion,
                        parse_resource with SI/binary suffixes, threads="all" resolution
   schedulers.py      — RuleCall Scheduler protocol and fifo_scheduler
-  fs.py              — node-store locking, path/shell validation, and output mtimes
+  fs.py              — node-store locking, path/shell validation, and output stat signatures
   hashers.py         — pluggable output content hashers (BLAKE3 default, SHA-256), digest tags,
                        OutputHashes (stored-hash fast path per invocation)
   dag.py             — canonical registry, required-call closure, thread-cap binding, run()
@@ -170,7 +173,6 @@ src/necroflow/
   logger.py          — job logging; the CLI configures output, the library never does
   config.py          — job TOML loading and grid expansion (iter_job_configs, JobConfig)
   grid.py            — __grid TOML expansion and deterministic result labels
-  gc.py              — provenance-aware node-store scanning, reporting, and deletion
   cli.py             — CLI argument parsing and command adapters, split nodes-dir/results-dir
                        layout, manifests, copied result trees
   mcp_server.py      — optional MCP server (mcp extra): read-only graph/outputs/explain/
@@ -201,7 +203,36 @@ Tests live in `tests/` (one file per concern); runnable examples in `examples/`.
 Bare `@command` analyses a fixed prefix of `outputs(...)` assignments and the
 input/config/resource signature. Its original function executes once per user
 call during graph construction. `construction.py` provides a ContextVar-backed
-Construction and public shell; no AST-generated closures remain.
+Construction and public shell. The decorator does not rewrite or recompile your
+function: the body you wrote is the body that runs.
+
+```python
+@nf.command
+def align(fastq: Fastq, reference: Reference, min_quality: int = 20):
+    bam, align_log = nf.outputs(Bam, AlignLog)  # returns this call's precreated Nodes
+    print(bam.path)                             # plain Python: runs on every align(...) call
+    nf.shell("aligner -q {min_quality} {fastq} {reference} -o {bam} -l {align_log}")
+    return bam, align_log
+```
+
+Calling `align(S.fastq, reference)` does this:
+
+```text
+Construction(recipe, call) is placed in a ContextVar
+your function runs as written
+  nf.outputs(Bam, AlignLog)  reads the ContextVar and returns call.output_nodes
+  nf.shell("...")            reads the ContextVar and stores the template
+the return value is checked: exactly the declared Nodes, in order
+the ContextVar is reset in finally
+```
+
+Since `outputs()` and `shell()` are ordinary functions that look up the active
+construction, calling them outside a body fails:
+
+```python
+nf.shell("echo hi")
+# RuntimeError: outputs() and shell() require an active @command construction
+```
 
 Validate bindings and apply resource overrides before construction. Compute source
 recipe identity and final artifact paths from the fixed schema/input lineage;
@@ -212,9 +243,10 @@ the construction context in finally. Commands inside command bodies are rejected
 composition belongs in workflows. Repeated calls execute bodies again but intern
 canonical artifacts. Failed bodies leave no DAG call or framework-created files.
 
-Source body AST and Python identity define the versioned construction recipe.
-Resource defaults/values and the constructed template are excluded from identity;
-ordinary config remains hashed. Resource branches must preserve semantic results
+The recipe is the template the body builds, compared with the recorded one at run
+time; neither body source nor Python version is identity. Resource defaults/values
+are excluded from the provenance hash (keep them as placeholders, not f-string
+values, or they enter the recipe); ordinary config remains hashed. Resource branches must preserve semantic results
 and output schema. Resource[int/float/str] values resolve before body execution;
 float requests/caps and memory_bytes are supported. Executable declarations reject
 threads="all"; use a concrete integer. Caps cannot replay construction decisions.
@@ -223,12 +255,11 @@ Templates render once with shell quoting. F-string doubled braces preserve
 placeholders; literal shell braces must be doubled in the resulting template.
 Artifact arguments stay typed; .path is available without implying file existence.
 Inspection also executes bodies: prints go to the Python process, not subprocess
-logs. Source hashing does not discover arbitrary helper/global/environment state.
+logs. Helper, global, and environment state matter only through the built template.
 
 The generic command factory, template/callback decorators, direct public
 Command construction, Rule alias, and CommandArgs are removed. Built-in text/symlink
-recipes retain private construction and their identities. User commands share
-the executable body AST identity path.
+rules keep private construction and are located by their output Node type.
 
 External-file ingestion uses `symlink(Type, path)` in workflows or
 `symlink(Type, path, pipeline=P)` directly. `@symlink_file` is removed; see

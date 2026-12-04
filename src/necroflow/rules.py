@@ -5,7 +5,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import inspect
 import os
+from pathlib import Path
 import re
+import sys
 from types import UnionType
 from string import Formatter
 from typing import (
@@ -22,6 +24,7 @@ from typing import (
     TYPE_CHECKING,
 )
 
+from necroflow.config import _module_name
 from necroflow.containers import docker_input_names, split_prefix
 from necroflow.contexts import NamedValues
 from necroflow.nodes import Node, _is_nodetype
@@ -47,6 +50,23 @@ _OutputT = TypeVar("_OutputT", bound=Node)
 
 _SI_SUFFIXES = {"K": 10**3, "M": 10**6, "G": 10**9, "T": 10**12, "P": 10**15}
 _BIN_SUFFIXES = {"Ki": 2**10, "Mi": 2**20, "Gi": 2**30, "Ti": 2**40, "Pi": 2**50}
+
+
+def _module_location(module: str) -> str:
+    """Return a module's import name; `__main__` becomes the name its file implies.
+
+    A workflow run as a script and the same file loaded by the CLI then give
+    their rules one location, and so one provenance folder per call.
+    """
+    if module != "__main__":
+        return module
+    path = getattr(sys.modules.get("__main__"), "__file__", None)
+    return _module_name(Path(path).resolve()) if path else module
+
+
+def _qualified_name(obj: Any) -> str:
+    """Return `module.qualname` of a function or class."""
+    return f"{_module_location(obj.__module__)}.{obj.__qualname__}"
 
 
 def default_thread_cap() -> int:
@@ -368,9 +388,15 @@ class Command(Generic[_Params, _ReturnT]):
         resource_defaults: Mapping[str, Any] | None = None,
         resource_types: Mapping[str, type] | None = None,
         signature: inspect.Signature | None = None,
+        location: str = "",
     ):
-        """Validate and store a rule declaration and derive its call schema."""
+        """Validate and store a rule declaration and derive its call schema.
+
+        `location` is where the rule is defined (`module.qualname` of a decorated
+        function); with the name it identifies the rule in provenance hashes.
+        """
         self.__name__ = name
+        self.location = location
         self.inputs = inputs
         self._validate_outputs(name, outputs)
         self.outputs = outputs
@@ -937,6 +963,7 @@ def command(fn=None, /, *, repeat: int = 1, **constraints):
             repeat=repeat,
             input_defaults=_decorated_input_defaults(fn, set(parsed.inputs)),
             signature=inspect.signature(fn),
+            location=_qualified_name(fn),
         )
 
     return decorate if fn is None else decorate(fn)
@@ -978,6 +1005,7 @@ def _make_text_file_rule(
         recipe_identity=recipe,
         materializer=materializer,
         signature=signature,
+        location=f"necroflow.text_file:{_qualified_name(output)}",
     )
 
 
@@ -1053,6 +1081,7 @@ def _make_symlink_file_rule(
         command=f'ln -s "$(realpath {{{path_arg}}})" {{{oname}}}',
         info=info or f"Symlink an external file into {output.__name__}.",
         signature=signature,
+        location=f"necroflow.symlink_file:{_qualified_name(output)}",
     )
     # Lets `run --preflight` find the external path this rule links to.
     rule.external_path_arg = path_arg

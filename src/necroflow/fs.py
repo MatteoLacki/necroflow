@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import fcntl
+import hashlib
 import os
 from pathlib import Path
 
@@ -75,14 +76,31 @@ def _check_path_limits(path: Path) -> None:
             raise ValueError(f"path too long ({length} > PATH_MAX {path_max}): {path}")
 
 
-def _output_mtime(path: Path) -> int:
-    """Newest output mtime; directory entries detect rename and deletion."""
+def stat_signature(path: Path) -> tuple[str, int]:
+    """Return an output's stat signature and its newest mtime or ctime.
+
+    The signature is SHA-256 over the sorted (relative path, kind, size,
+    mtime_ns, ctime_ns, inode) of the output and, for a directory output,
+    every entry below it except `.rip`. A stored content hash is trusted
+    only while this signature is unchanged. ctime cannot be set by user
+    tools, so restoring an old mtime after an edit still changes it.
+    """
+    entries = [path]
     if path.is_dir():
-        entries = [path]
         entries.extend(
             entry
             for entry in path.rglob("*")
             if ".rip" not in entry.relative_to(path).parts
         )
-        return max(entry.stat().st_mtime_ns for entry in entries)
-    return path.stat().st_mtime_ns
+    digest = hashlib.sha256()
+    newest = 0
+    for entry in sorted(entries):
+        info = entry.stat()
+        kind = "d" if entry.is_dir() else "f"
+        relative = entry.relative_to(path).as_posix()
+        digest.update(
+            f"{relative}\0{kind}\0{info.st_size}\0{info.st_mtime_ns}\0"
+            f"{info.st_ctime_ns}\0{info.st_ino}\n".encode()
+        )
+        newest = max(newest, info.st_mtime_ns, info.st_ctime_ns)
+    return digest.hexdigest(), newest

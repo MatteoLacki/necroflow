@@ -2,29 +2,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence, Set
 from datetime import date, datetime, time
-import hashlib
 from pathlib import Path
-import platform
-import sys
-from types import UnionType
-from typing import Annotated, Any, get_args, get_origin, Union
+from typing import Any
 
-# Stamped into .rip/dependencies.toml by RuleCall.write_dependencies and required back by
-# any reader of stored provenance, and carried in both hash domains so a format
-# bump cannot leave the stored marker and the hashes disagreeing.
-IDENTITY_FORMAT = "v4"
-RULE_HASH_DOMAIN = f"necroflow.rule-hash/{IDENTITY_FORMAT}"
+# Stamped into .rip/dependencies.toml by RuleCall.write_dependencies and carried in
+# the hash domain so a format bump cannot leave the stored marker and the hash
+# disagreeing.
+IDENTITY_FORMAT = "v5"
 PROVENANCE_HASH_DOMAIN = f"necroflow.provenance-hash/{IDENTITY_FORMAT}"
 
 
 class FingerprintValueError(TypeError):
     """Raised when the default fingerprint cannot encode a Python value."""
-
-
-def python_identity() -> str:
-    """Return the implementation and exact version for executable identity."""
-    version = sys.version_info
-    return f"{platform.python_implementation()}-{version.major}.{version.minor}.{version.micro}"
 
 
 def _frame(tag: bytes, payloads: Sequence[bytes]) -> bytes:
@@ -109,89 +98,4 @@ def canonical_bytes(value: Any, *, path: str = "value") -> bytes:
     raise FingerprintValueError(
         f"{path}: unsupported fingerprint value {type(value).__name__}; "
         "use a supported deterministic configuration value"
-    )
-
-
-def _type_name(annotation: Any) -> str:
-    """Render a deterministic type identity for fingerprint input metadata."""
-    origin = get_origin(annotation)
-    if origin in (UnionType, Union):
-        return "|".join(sorted(_type_name(member) for member in get_args(annotation)))
-    if origin is Annotated:
-        base, *metadata = get_args(annotation)
-        metadata_names = []
-        for value in metadata:
-            value_type = type(value)
-            type_name = f"{value_type.__module__}.{value_type.__qualname__}"
-            metadata_names.append(f"{type_name}:{value!r}")
-        return f"typing.Annotated[{_type_name(base)},{','.join(metadata_names)}]"
-    if origin is list:
-        return f"builtins.list[{_type_name(get_args(annotation)[0])}]"
-    if origin is tuple:
-        members = get_args(annotation)
-        if len(members) == 2 and members[1] is Ellipsis:
-            return f"builtins.tuple[{_type_name(members[0])},...]"
-    module = getattr(annotation, "__module__", "")
-    qualname = getattr(annotation, "__qualname__", None)
-    if qualname is not None:
-        return f"{module}.{qualname}" if module else qualname
-    return repr(annotation)
-
-
-def _command_identity(command: Any, recipe_identity: str | None) -> Any:
-    """Return the canonical identity payload for one rule recipe."""
-    if recipe_identity is not None:
-        return {"kind": "recipe", "identity": recipe_identity}
-    if command is None:
-        return {"kind": "none"}
-    if isinstance(command, str):
-        return {"kind": "shell", "template": command}
-    from necroflow.construction import Executable
-
-    if isinstance(command, Executable):
-        return {
-            "kind": "python-construction-v1",
-            "python": python_identity(),
-            "ast": command.tree,
-        }
-    raise TypeError(f"unsupported command identity {type(command).__name__}")
-
-
-def _rule_identity(
-    *, rule_name, command, recipe_identity, input_types, output_types
-) -> dict[str, Any]:
-    return {
-        "domain": RULE_HASH_DOMAIN,
-        "rule": rule_name,
-        "command": _command_identity(command, recipe_identity),
-        "input_types": {
-            name: _type_name(annotation) for name, annotation in input_types.items()
-        },
-        "output_types": {
-            name: {
-                "type": _type_name(annotation),
-                "filename": annotation.filename,
-            }
-            for name, annotation in output_types.items()
-        },
-    }
-
-
-def hash_rule_identity(identity: Mapping[str, Any]) -> str:
-    """Hash one canonical local recipe description."""
-
-    return hashlib.sha256(canonical_bytes(identity, path="rule")).hexdigest()
-
-
-def declared_rule_hash(rule) -> str:
-    """Hash a module-level Command without constructing a configured call."""
-
-    return hash_rule_identity(
-        _rule_identity(
-            rule_name=rule.__name__,
-            command=rule.command,
-            recipe_identity=rule.recipe_identity,
-            input_types=rule.inputs.specs,
-            output_types=rule.outputs.specs,
-        )
     )

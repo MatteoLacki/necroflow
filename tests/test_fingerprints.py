@@ -4,11 +4,7 @@ from pathlib import Path
 import pytest
 
 from necroflow import DAG, Pipeline, Node, NamedValues, command, outputs, shell, run
-from necroflow.fingerprints import (
-    FingerprintValueError,
-    canonical_bytes,
-    python_identity,
-)
+from necroflow.fingerprints import FingerprintValueError, canonical_bytes
 
 
 class Result(Node):
@@ -88,20 +84,12 @@ def test_explicit_shellpath_does_not_change_builtin_materializer_fingerprint(tmp
     )
 
 
-def test_executable_hash_tracks_python_version(monkeypatch, tmp_path):
-    original = make(Pipeline(DAG(tmp_path / "first"))).provenance_hash
-    monkeypatch.setattr(
-        "necroflow.fingerprints.python_identity", lambda: python_identity() + "-other"
-    )
-    changed = make(Pipeline(DAG(tmp_path / "second"))).provenance_hash
-    assert changed != original
-
-
-def test_executable_hash_ignores_formatting_but_tracks_logic(tmp_path):
+def test_body_edits_keep_the_folder_and_change_only_the_recipe(tmp_path):
     from necroflow.config import load_module
 
-    def load(name, body):
-        path = tmp_path / f"{name}.py"
+    path = tmp_path / "edited_rules.py"
+
+    def load(body):
         path.write_text(
             "from necroflow import command, outputs, shell\n"
             "from test_fingerprints import Result\n"
@@ -110,20 +98,24 @@ def test_executable_hash_ignores_formatting_but_tracks_logic(tmp_path):
         )
         return load_module(path, kind="test").build
 
-    compact = load("compact", "    shell('touch {result}')")
-    commented = load("commented", "    # comment\n    shell( 'touch {result}' )")
-    changed = load("changed", "    shell('printf changed > {result}')")
+    compact = load("    shell('touch {result}')")
+    commented = load("    # comment\n    shell( 'touch {result}' )")
+    changed = load("    shell('printf changed > {result}')")
     pipeline = Pipeline(DAG(tmp_path / "nodes"))
     first = compact(pipeline)
     assert commented(pipeline) is first
-    assert changed(pipeline).rule_hash != first.rule_hash
+    with pytest.raises(ValueError, match="different recipes"):
+        changed(pipeline)
+    edited = changed(Pipeline(DAG(tmp_path / "nodes")))
+    assert edited.provenance_hash == first.provenance_hash
+    assert edited.rule_call.recipe()["template"] == "printf changed > {result}"
 
 
-def test_explicit_shellpath_changes_executable_provenance(tmp_path):
+def test_explicit_shellpath_changes_the_recipe_not_the_folder(tmp_path):
     default = make(Pipeline(DAG(tmp_path / "default")))
     explicit = make(Pipeline(DAG(tmp_path / "explicit"), shellpath="/bin/bash"))
-    assert explicit.rule_hash == default.rule_hash
-    assert explicit.provenance_hash != default.provenance_hash
+    assert explicit.provenance_hash == default.provenance_hash
+    assert explicit.rule_call.recipe() != default.rule_call.recipe()
 
 
 def test_executable_provenance_records_source_and_template(tmp_path):
@@ -136,8 +128,8 @@ def test_executable_provenance_records_source_and_template(tmp_path):
         pipeline.result.rule_call.metadata_dir / "dependencies.toml"
     ).read_text()
     assert 'kind = "python-construction"' in metadata
-    assert 'format = "v4"' in metadata
+    assert 'format = "v5"' in metadata
     assert pipeline.result.provenance_hash in metadata
-    assert python_identity() in metadata
+    assert 'location = "test_fingerprints.make"' in metadata
     assert "source = " in metadata
     assert "realized = " in metadata

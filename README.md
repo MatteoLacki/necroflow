@@ -314,7 +314,7 @@ Example output:
 ```text
 path = nodes/summarize/<provenance_hash>/summary.txt
 rule = summarize
-rule_hash = <64 hex characters>
+location = workflow.summarize
 provenance_hash = <64 hex characters>
 [config]
 path = 'input.txt'

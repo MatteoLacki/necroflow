@@ -274,7 +274,7 @@ def test_variadic_union_accepts_each_declared_node_type(tmp_path):
     assert result.parents == [bam, other]
 
 
-def test_variadic_fingerprint_tracks_order_grouping_and_many_bounds(tmp_path):
+def test_variadic_provenance_tracks_order_and_grouping_not_bounds(tmp_path):
     pipeline = Pipeline(DAG(tmp_path))
     first, second, third = (
         _source(pipeline, "first"),
@@ -312,14 +312,8 @@ def test_variadic_fingerprint_tracks_order_grouping_and_many_bounds(tmp_path):
 
     assert duplicate is forward
     assert reverse.provenance_hash != forward.provenance_hash
-    assert (
-        at_least_one(pipeline, (first, second)).provenance_hash
-        != forward.provenance_hash
-    )
-    assert (
-        at_least_two(pipeline, (first, second)).provenance_hash
-        != at_least_one(pipeline, (first, second)).provenance_hash
-    )
+    assert at_least_one(pipeline, (first, second)) is forward
+    assert at_least_two(pipeline, (first, second)) is forward
     assert (
         grouped(pipeline, (first,), (second, third)).provenance_hash
         != grouped(pipeline, (first, second), (third,)).provenance_hash
@@ -342,9 +336,7 @@ def test_fixed_input_v4_hashes_are_deterministic(tmp_path):
     other_source = source_rule(other, text="x")
     other_consumed = consume_rule(other, other_source)
 
-    assert source.rule_hash == other_source.rule_hash
     assert source.provenance_hash == other_source.provenance_hash
-    assert consumed.rule_hash == other_consumed.rule_hash
     assert consumed.provenance_hash == other_consumed.provenance_hash
 
 
@@ -496,7 +488,7 @@ def test_list_inputs_render_and_snapshot(tmp_path, mode, empty):
 
 
 def test_list_validation_bounds_order_and_identity(tmp_path):
-    """List contracts validate members and retain collection kind/order in identity."""
+    """List contracts validate members; order, not collection kind, is identity."""
     pipeline = Pipeline(DAG(tmp_path))
     a, b = _source(pipeline, "a"), _source(pipeline, "b")
     rule = Command._create(
@@ -526,7 +518,7 @@ def test_list_validation_bounds_order_and_identity(tmp_path):
         "cat {files} > {merged}",
     )
     other = _source(pipeline, "other", OtherBam)
-    assert other_type(pipeline, [other]).rule_hash != forward.rule_hash
+    assert other_type(pipeline, [other]).provenance_hash != forward.provenance_hash
     plain_list = Command._create(
         "kind",
         Inputs(files=list[Bam]),
@@ -539,7 +531,7 @@ def test_list_validation_bounds_order_and_identity(tmp_path):
         Outputs(merged=Merged),
         "cat {files} > {merged}",
     )
-    assert plain_list(pipeline, [a]).rule_hash != plain_tuple(pipeline, (a,)).rule_hash
+    assert plain_list(pipeline, [a]) is plain_tuple(pipeline, (a,))
     union = Command._create(
         "union",
         Inputs(files=list[Bam | OtherBam]),

@@ -51,8 +51,8 @@ def load_rule(tmp_path, body, name="definition"):
     return module
 
 
-def test_executable_recipe_has_distinct_identity(tmp_path):
-    """Executing declaration bodies has its own recipe format, distinct from templates."""
+def test_decorated_and_created_rules_have_distinct_locations(tmp_path):
+    """A decorated rule is located by its function; a created one has no location."""
     legacy = Command._create(
         "inline",
         Inputs(text=str),
@@ -63,7 +63,8 @@ def test_executable_recipe_has_distinct_identity(tmp_path):
     )
     a = inline(Pipeline(DAG(tmp_path / "a")), threads=4)
     b = legacy(Pipeline(DAG(tmp_path / "b")))
-    assert a.rule_hash != b.rule_hash
+    assert inline.location == "test_inline_commands.inline"
+    assert legacy.location == ""
     assert a.provenance_hash != b.provenance_hash
     assert a.config == {"text": "hello"}
     assert a.rule_call.resources == {"threads": 4}
@@ -247,23 +248,25 @@ def test_nested_inputs_outputs_and_failure_preflight(tmp_path):
     assert not other.dag.nodes_dir.exists()
 
 
-def test_nested_recipe_hash_and_resource_default_independence(tmp_path):
-    """Nested source/config edits alter identity; resource defaults do not."""
+def test_nested_body_edit_changes_recipe_and_resource_default_changes_nothing(
+    tmp_path,
+):
+    """Body edits change the recipe, config edits the folder, resources neither."""
     body = 'from necroflow import shell\n@command\ndef build(label: str = "a", threads: Resource[int] = DEFAULT):\n    result = outputs(Result)\n    def build_command():\n        return f"echo {label} > {result.path}"\n    shell(build_command())\n    return result\n'
-    a = load_rule(tmp_path, body.replace("DEFAULT", "2"), "version_a").build
-    b = load_rule(tmp_path, body.replace("DEFAULT", "7"), "version_b").build
+    a = load_rule(tmp_path, body.replace("DEFAULT", "2"), "versioned").build
+    b = load_rule(tmp_path, body.replace("DEFAULT", "7"), "versioned").build
     c = load_rule(
         tmp_path,
         body.replace("DEFAULT", "2").replace("echo {label}", "printf {label}"),
-        "version_c",
+        "versioned",
     ).build
-    na = a(Pipeline(DAG(tmp_path / "a")))
-    nb = b(Pipeline(DAG(tmp_path / "b")))
-    nc = c(Pipeline(DAG(tmp_path / "c")))
-    assert (na.rule_hash, na.provenance_hash) == (nb.rule_hash, nb.provenance_hash)
-    assert nc.rule_hash != na.rule_hash
-    changed = a(Pipeline(DAG(tmp_path / "d")), label="changed")
-    assert changed.rule_hash == na.rule_hash
+    na = a(Pipeline(DAG(tmp_path / "nodes")))
+    nb = b(Pipeline(DAG(tmp_path / "nodes")))
+    nc = c(Pipeline(DAG(tmp_path / "nodes")))
+    assert na.provenance_hash == nb.provenance_hash == nc.provenance_hash
+    assert na.rule_call.recipe() == nb.rule_call.recipe()
+    assert nc.rule_call.recipe()["template"] != na.rule_call.recipe()["template"]
+    changed = a(Pipeline(DAG(tmp_path / "nodes")), label="changed")
     assert changed.provenance_hash != na.provenance_hash
 
 

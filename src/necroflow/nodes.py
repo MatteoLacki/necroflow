@@ -58,10 +58,6 @@ class Node:
         return self.rule_call.output_nodes
 
     @property
-    def rule_hash(self) -> str:
-        return self.rule_call.rule_hash
-
-    @property
     def provenance_hash(self) -> str:
         return self.rule_call.provenance_hash
 
@@ -69,6 +65,11 @@ class Node:
     def hash_file(self) -> Path:
         """Stored tagged content digest of this output."""
         return self.rule_call.metadata_dir / f"{self.path.name}.hash"
+
+    @property
+    def stat_file(self) -> Path:
+        """Stat signature of this output taken when `hash_file` was written."""
+        return self.rule_call.metadata_dir / f"{self.path.name}.stat"
 
     @property
     def invalidation_file(self) -> Path:

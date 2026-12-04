@@ -35,7 +35,10 @@ def test_text_file_interns_across_labels_views_and_roots_without_io(tmp_path):
 
 
 def test_text_file_identity_tracks_type_filename_text_and_encoding(tmp_path):
-    """Output contract and bytes determine identity; store roots do not."""
+    """Output type location, text, and encoding determine the call.
+
+    The type's filename is not identity: it names the file inside the folder.
+    """
     first = nf.Pipeline(nf.DAG(tmp_path / "first"))
     second = nf.Pipeline(nf.DAG(tmp_path / "second"))
     original = nf.text_file(Config, "hello", pipeline=first)
@@ -53,11 +56,16 @@ def test_text_file_identity_tracks_type_filename_text_and_encoding(tmp_path):
     )
     variants = [
         nf.text_file(other_type, "hello", pipeline=first),
-        nf.text_file(other_filename, "hello", pipeline=first),
         nf.text_file(Config, "changed", pipeline=first),
-        nf.text_file(Config, "hello", encoding="utf-16-le", pipeline=first),
     ]
     assert all(node.relative_path != original.relative_path for node in variants)
+    third = nf.Pipeline(nf.DAG(tmp_path / "third"))
+    renamed = nf.text_file(other_filename, "hello", pipeline=third)
+    assert renamed.rule_call.relative_path == original.rule_call.relative_path
+    with pytest.raises(ValueError, match="different outputs"):
+        nf.text_file(other_filename, "hello", pipeline=first)
+    with pytest.raises(ValueError, match="different recipes"):
+        nf.text_file(Config, "hello", encoding="utf-16-le", pipeline=first)
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-16-le"])

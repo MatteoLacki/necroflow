@@ -32,7 +32,7 @@ def test_nullable_command_and_descendant_cache(tmp_path, plugin):
     pipeline.child = copy(pipeline, pipeline.parent)
     pipeline.finish()
     pipeline.dag.require(pipeline.sinks())
-    identities = [(n.rule_hash, n.provenance_hash) for n in pipeline.nodes]
+    identities = [n.provenance_hash for n in pipeline.nodes]
     run(pipeline.dag)
     mtimes = [n.path.stat().st_mtime_ns for n in pipeline.nodes]
     for node in pipeline.nodes:
@@ -47,7 +47,7 @@ def test_nullable_command_and_descendant_cache(tmp_path, plugin):
         assert doc["identity"]["provenance_hash"] == call.provenance_hash
     run(pipeline.dag)
     assert [n.path.stat().st_mtime_ns for n in pipeline.nodes] == mtimes
-    assert [(n.rule_hash, n.provenance_hash) for n in pipeline.nodes] == identities
+    assert [n.provenance_hash for n in pipeline.nodes] == identities
 
 
 def test_nested_null_config_and_cli_json(tmp_path, capsys):

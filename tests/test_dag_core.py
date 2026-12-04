@@ -132,35 +132,8 @@ def test_fingerprint_differs_on_parent():
     assert upper_a.provenance_hash != upper_b.provenance_hash
 
 
-def test_fingerprint_changes_on_inputs_type_change():
-    """Changing the declared Inputs Node must change the fingerprint."""
-
-    class FastqA(Node):
-        filename = "fastq"
-
-    class FastqB(Node):
-        filename = "fastq"
-
-    Ra_raw = Command._create(
-        "raw", Inputs(path=str), Outputs(fastq=FastqA), "touch {fastq}"
-    )
-    Ra_align = Command._create(
-        "align", Inputs(fastq=FastqA, ref=str), Outputs(txt=Txt), "touch {txt}"
-    )
-    Rb_raw = Command._create(
-        "raw", Inputs(path=str), Outputs(fastq=FastqB), "touch {fastq}"
-    )
-    Rb_align = Command._create(
-        "align", Inputs(fastq=FastqB, ref=str), Outputs(txt=Txt), "touch {txt}"
-    )
-
-    bam_a = Ra_align(P, Ra_raw(P, path="/d/s.fq"), ref="hg38")
-    bam_b = Rb_align(P, Rb_raw(P, path="/d/s.fq"), ref="hg38")
-    assert bam_a.provenance_hash != bam_b.provenance_hash
-
-
-def test_fingerprint_changes_on_outputs_type_change():
-    """Changing the declared Outputs Node must change the fingerprint."""
+def test_same_named_rules_declaring_different_outputs_are_rejected(tmp_path):
+    """Name, location, and arguments address a call; outputs must then agree."""
 
     class BamA(Node):
         filename = "aligned.bam"
@@ -175,9 +148,10 @@ def test_fingerprint_changes_on_outputs_type_change():
         "align", Inputs(path=str), Outputs(bam=BamB), "touch {bam}"
     )
 
-    bam_a = Ra_align(P, path="/d/s.fq")
-    bam_b = Rb_align(P, path="/d/s.fq")
-    assert bam_a.provenance_hash != bam_b.provenance_hash
+    pipeline = Pipeline(DAG(tmp_path))
+    Ra_align(pipeline, path="/d/s.fq")
+    with pytest.raises(ValueError, match="declare different outputs"):
+        Rb_align(pipeline, path="/d/s.fq")
 
 
 def test_node_key_unique_for_cooutputs():
@@ -902,7 +876,7 @@ def test_config_union_still_supported():
         r_config_union(P, value=object())
 
 
-def test_fingerprint_changes_for_nodetype_union_contract():
+def test_input_type_contracts_do_not_enter_provenance():
     r_single_consume = Command._create(
         "consume", Inputs(data=Txt), Outputs(log=Log), "touch {log}"
     )
@@ -913,7 +887,7 @@ def test_fingerprint_changes_for_nodetype_union_contract():
 
     assert (
         r_single_consume(P, txt).provenance_hash
-        != r_union_consume(P, txt).provenance_hash
+        == r_union_consume(P, txt).provenance_hash
     )
 
 

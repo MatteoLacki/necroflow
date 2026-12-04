@@ -53,8 +53,6 @@ def parse_declaration(fn) -> Declaration:
     if set(inputs) & set(outputs) or set(resources) & set(outputs):
         raise ValueError(f"rule {rule_name!r}: input/resource and output names overlap")
 
-    # Hash executable logic, not defaults/decorators or a resource-dependent template.
-    tree = ast.dump(ast.Module(body=body, type_ignores=[]), include_attributes=False)
     info = fn.__doc__.strip() if fn.__doc__ else None
     return Declaration(
         rule_name,
@@ -63,7 +61,7 @@ def parse_declaration(fn) -> Declaration:
         resources,
         resource_types,
         info,
-        Executable(fn, tuple(groups), tree),
+        Executable(fn, tuple(groups)),
     )
 
 

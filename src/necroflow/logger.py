@@ -26,6 +26,16 @@ def job_start(call) -> None:
     _log.info("start  %s → %s%s", desc, call.workdir, thread_str)
 
 
+def recipe_changed(call, reasons) -> None:
+    """Say that a call runs because the structure of the call changed."""
+    for reason in reasons:
+        if reason.get("kind") != "recipe_changed":
+            continue
+        _log.info("       %s: structure of the call changed", call.rule.__name__)
+        for name, change in reason["changes"].items():
+            _log.info("         %s: %r → %r", name, change["before"], change["after"])
+
+
 def job_retry(call, failed_attempt: int, max_attempts: int, returncode: int) -> None:
     label = "interrupted" if returncode < 0 else "failed"
     _log.warning(

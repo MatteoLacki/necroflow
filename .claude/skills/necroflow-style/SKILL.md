@@ -17,10 +17,10 @@ Prefer plain files over embedded databases for local state.
 - Rationale: SQLite was dropped because plain files compose better with standard Unix tools, survive crashes identically, and eliminate a dependency.
 
 ### Content-addressed, not time-addressed
-mtime invalidates a stored-hash fast path; it is not freshness policy.
+A stat signature guards a stored-hash fast path; timestamps are not freshness policy.
 - Consumers persist a tagged `consumed_hash` for each parent Node.
 - Compare consumed hash with current parent bytes after parent RuleCall settles.
-- Rebuilds rerun all active descendants by default; `reuse_unchanged=True` may preserve consumers of identical rebuilt bytes.
+- A rebuilt parent reruns its consumers only when its bytes change; identical rebuilt bytes keep them cached.
 - Constraints and `repeat` remain outside fingerprints.
 - Use framed canonical SHA-256 identity, not `repr(tuple(...))`.
 

@@ -273,14 +273,16 @@ def test_explicit_shellpath_runs_custom_shell_wrapper(tmp_path, monkeypatch):
     assert P.out.path.read_text() == "wrapper\n"
 
 
-def test_explicit_shellpath_changes_string_command_fingerprint(tmp_path):
+def test_explicit_shellpath_changes_the_recipe_not_the_folder(tmp_path):
     shell = shutil.which("sh") or "/bin/sh"
     default = Pipeline(DAG(tmp_path / "default"))
     default.out = R_env_shell(default, x="x")
     with_shell = Pipeline(DAG(tmp_path / "with-shell"), shellpath=shell)
     with_shell.out = R_env_shell(with_shell, x="x")
 
-    assert with_shell.out.relative_path != default.out.relative_path
+    assert with_shell.out.relative_path == default.out.relative_path
+    assert with_shell.out.rule_call.recipe()["shellpath"] == str(Path(shell).resolve())
+    assert "shellpath" not in default.out.rule_call.recipe()
     assert with_shell.out.rule_call.shellpath == str(Path(shell).resolve())
     assert default.out.rule_call.shellpath is None
 
@@ -349,15 +351,11 @@ def test_run_idempotent(tmp_path):
     assert P.b.path.stat().st_mtime == mtime_b
 
 
-@pytest.mark.parametrize("reuse_unchanged", [False, True])
 @pytest.mark.parametrize("cause", ["forced", "missing", "compromised"])
-def test_parent_rebuild_propagates_unless_reuse_is_enabled(
-    tmp_path, reuse_unchanged, cause
-):
-    """Rebuilds cascade through descendants by default, preserving unrelated caches.
+def test_parent_rebuild_with_identical_bytes_keeps_descendants_cached(tmp_path, cause):
+    """A rebuild that reproduces identical bytes does not cascade.
 
-    Identical bytes may preserve descendant caches only with explicit reuse,
-    regardless of why the parent had to run. The default is tested by omission.
+    This holds regardless of why the parent had to run.
     """
     P = Pipeline(DAG(tmp_path))
     P.a = R_make_a(P, x="x")
@@ -366,7 +364,7 @@ def test_parent_rebuild_propagates_unless_reuse_is_enabled(
     P.independent = R_make_a(P, x="independent")
     run_pipeline(P)
 
-    options = {"reuse_unchanged": True} if reuse_unchanged else {}
+    options = {}
     if cause == "forced":
         options["forced_stale_call_keys"] = {P.a.rule_call.relative_path}
     elif cause == "missing":
@@ -376,8 +374,8 @@ def test_parent_rebuild_propagates_unless_reuse_is_enabled(
     report = run_pipeline(P, **options)
 
     assert report[P.a.rule_call.relative_path.as_posix()].cached is False
-    assert report[P.b.rule_call.relative_path.as_posix()].cached is reuse_unchanged
-    assert report[P.c.rule_call.relative_path.as_posix()].cached is reuse_unchanged
+    assert report[P.b.rule_call.relative_path.as_posix()].cached is True
+    assert report[P.c.rule_call.relative_path.as_posix()].cached is True
     assert report[P.independent.rule_call.relative_path.as_posix()].cached is True
     assert all(event.cached for event in run_pipeline(P).values())
 
@@ -850,21 +848,18 @@ def test_autoclean_deletes_intermediates(tmp_path):
     assert not P.a.path.exists()
 
 
-@pytest.mark.parametrize("reuse_unchanged", [False, True])
-def test_autoclean_removes_rebuilt_parent_after_consumer_settles(
-    tmp_path, reuse_unchanged
-):
-    """Autoclean removes a rebuilt intermediate whether its consumer runs or caches."""
+def test_autoclean_removes_rebuilt_parent_after_consumer_settles(tmp_path):
+    """A deleted intermediate rebuilt identically leaves its consumer cached."""
     P = Pipeline(DAG(tmp_path))
     P.a = R_make_a(P, x="x")
     P.b = R_make_b(P, P.a)
-    run_pipeline(P, autoclean=True, reuse_unchanged=reuse_unchanged)
+    run_pipeline(P, autoclean=True)
     assert not P.a.rule_call.workdir.exists()
 
-    report = run_pipeline(P, autoclean=True, reuse_unchanged=reuse_unchanged)
+    report = run_pipeline(P, autoclean=True)
 
     assert report[P.a.rule_call.relative_path.as_posix()].cached is False
-    assert report[P.b.rule_call.relative_path.as_posix()].cached is reuse_unchanged
+    assert report[P.b.rule_call.relative_path.as_posix()].cached is True
     assert not P.a.rule_call.workdir.exists()
     assert P.b.path.exists()
 

@@ -20,7 +20,7 @@ necroflow [--nodes-dir nodes] [--results-dir results] [-c N|all] \
           [--invalidate LABEL ...] [--reap NAME ...] [--reap-file PATH] \
           [--validation PATH.py:FUNCTION ...] [--scheduler NAME|PATH.py:FUNCTION] [--shellpath PATH] \
           [--hasher NAME|PATH.py:CLASS] [--reporter PATH.py:FUNCTION] \
-          [--long-names] [--reuse-unchanged] \
+          [--long-names] \
           JOB.toml [JOB2.toml ...]
 ```
 
@@ -32,8 +32,7 @@ necroflow [--nodes-dir nodes] [--results-dir results] [-c N|all] \
 | `-c N` / `-call` | Thread cap — integer or `all` (default: all CPUs). |
 | `--constraint KEY=VALUE` | Additional resource cap. Repeatable. Accepts SI/binary suffixes. |
 | `--keep-going` / `-k` | Continue past failures; collect all errors at the end. |
-| `--reuse-unchanged` | Allow cached consumers to survive a parent rebuild when output bytes match. By default, rebuilding a call reruns all active descendants. Also supported by `explain` and dry runs. |
-| `--autoclean` | Delete orphan outputs and intermediate rule-call directories, including `{workdir}` side files. |
+| `--autoclean` | Delete orphan outputs and intermediate provenance folders, including `{workdir}` side files. |
 | `--dry-run` / `-n` | Show what would run without executing. |
 | `--preflight` | Check that the calls which would run have what they need from outside (external input files, programs, Docker), then exit without running anything. See [Preflight](#preflight). |
 | `--invalidate LABEL` | Force an already-requested pipeline label to rerun. Repeatable. |
@@ -162,42 +161,21 @@ necroflow provenance nodes/rule/provenance_hash/file
 necroflow provenance --json nodes/rule/provenance_hash/file
 ```
 
-Delete cache entries that cannot have been produced by the current collection
-of pipeline rules:
+### Cleaning the node store
+
+There is no garbage-collection command. The node store is a cache, so deleting
+from it is always safe; the only cost is recomputing what is still needed.
 
 ```bash
-necroflow gc --nodes-dir nodes --gc-rules-script gc_rules.py
-necroflow gc --nodes-dir nodes --gc-rules-script gc_rules.py -y
+rm -rf nodes/            # start afresh
+rm -rf nodes/old_rule/   # results of a rule you renamed, moved, or removed
 ```
 
-The script states the preserved scope explicitly as a non-empty list of `Command`
-objects:
-
-```python
-from pipeline import align, count_reads, prepare_reference
-
-rules = [align, count_reads, prepare_reference]
-```
-
-Any expression producing that list works, so rules built by `text_file_rule`,
-`symlink_file_rule`, or the `command(...)` factory and stored in a container are
-declared with `rules = list(REGISTRY.values())`. A renamed or deleted rule makes
-the script fail at import, which is deliberate: silent under-discovery is the
-one failure mode that deletes live nodes.
-
-GC prints provenance-incompatible rule-call directories and folders that fail
-the current layout or metadata checks in separate batches, followed by their
-total size. It then asks `Delete these directories? [y/N]`; `-y` skips
-confirmation. The node-store lock is held while scanning and deleting. Command
-malformed or non-current folders are not. A current local rule call is also
-deleted when its recorded provenance descends from an obsolete parent rule. GC
-has no job TOML dependency and never evaluates concrete job configurations.
-
-A rule *name* present in the node store but absent from `rules` is reported
-under `Rules absent from ...` and preserved, together with everything descending
-from it — an undeclared name is a forgotten import far more often than a deleted
-rule. Pass `--prune-unknown-rules` to collect those nodes once the deletion is
-genuinely intended.
+- Never delete while a run is active: `rm` ignores the node-store lock.
+- Partial deletes are fine. A deleted parent is rebuilt on the next run, and its
+  consumers stay cached when the rebuilt bytes match what they consumed.
+- `results/` holds copies, so deleting nodes never breaks them.
+- `--autoclean` removes intermediate provenance folders during a run.
 
 Run preflight checks without executing rules:
 
@@ -217,7 +195,7 @@ necroflow explain --node counts job.toml
 necroflow explain --json job.toml
 ```
 
-`explain` reports requested RuleCalls and ancestors in FIFO registration order, nesting all declared output Nodes under each call. It shows predicted workdir, state, command, resources, tri-state `will_run`, and reasons such as `output_missing`, `up_to_date`, `parent_will_run`, `consumed_hash_missing`, `parent_content_changed`, `parent_hash_unchecked`, `parent_undecided`, `forced_invalidation`, `invalidator_changed`, and `compromised_prior_state`. Descendants of calls that would run are also marked to run by default. With `--reuse-unchanged`, those descendants remain unknown until real parent bytes exist.
+`explain` reports requested RuleCalls and ancestors in FIFO registration order, nesting all declared output Nodes under each call. It shows predicted workdir, state, command, resources, tri-state `will_run`, and reasons such as `output_missing`, `up_to_date`, `parent_will_run`, `consumed_hash_missing`, `parent_content_changed`, `parent_hash_unchecked`, `parent_undecided`, `forced_invalidation`, `invalidator_changed`, and `compromised_prior_state`. Descendants of calls that would run remain unknown until real parent bytes exist, unless their own outputs are missing or they are forced or compromised.
 
 `explain` never reads whole outputs and never writes the node store. When a parent was edited after its hash was stored, its consumer is reported as `state = "undecided"` with reason `parent_hash_unchecked`, and descendants get reason `parent_undecided`. Run `necroflow run --dry-run` to settle them: it hashes the parent and stores the digest.
 

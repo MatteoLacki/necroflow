@@ -358,11 +358,8 @@ def test_iter_job_configs_rejects_missing_job_file(tmp_path):
         list(iter_job_configs(missing))
 
 
-@pytest.mark.parametrize("reuse_unchanged", [False, True])
-def test_main_parent_rebuild_policy(
-    tmp_path, factory_file, reuse_unchanged, capsys, caplog
-):
-    """Run, dry-run, and explain agree on cascading rebuilds and opt-in byte reuse."""
+def test_main_parent_rebuild_policy(tmp_path, factory_file, capsys, caplog):
+    """Run, dry-run, and explain agree: a rebuild with identical bytes does not cascade."""
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
     outdir = tmp_path / "out"
@@ -373,17 +370,15 @@ def test_main_parent_rebuild_policy(
     b_mtime = b_path.stat().st_mtime
 
     options = ["--outdir", str(outdir), "--invalidate", "a"]
-    if reuse_unchanged:
-        options.append("--reuse-unchanged")
     capsys.readouterr()
     main(["explain", "--json", *options, str(job)])
     calls = {call["rule"]: call for call in _json_stdout(capsys)["calls"]}
     assert calls["make_a"]["will_run"] is True
-    assert calls["make_b"]["will_run"] is (None if reuse_unchanged else True)
+    assert calls["make_b"]["will_run"] is None
     assert calls["make_b"]["reasons"] == [{"kind": "parent_will_run"}]
     with caplog.at_level(logging.INFO, logger="necroflow"):
         main([*options, "--dry-run", str(job)])
-    assert f"{1 if reuse_unchanged else 2} would run" in caplog.text
+    assert "1 would run" in caplog.text
     assert a_path.stat().st_mtime == a_mtime
     assert b_path.stat().st_mtime == b_mtime
 
@@ -391,10 +386,7 @@ def test_main_parent_rebuild_policy(
     main([*options, str(job)])
 
     assert a_path.stat().st_mtime > a_mtime
-    if reuse_unchanged:
-        assert b_path.stat().st_mtime == b_mtime
-    else:
-        assert b_path.stat().st_mtime > b_mtime
+    assert b_path.stat().st_mtime == b_mtime
 
 
 def test_main_invalidate_child_reruns_only_child(tmp_path, factory_file):
@@ -1381,14 +1373,11 @@ def test_provenance_subcommand_prints_metadata(tmp_path, factory_file, capsys):
     assert "v = 'hello'" in captured
 
 
-def test_provenance_reports_the_stored_v4_identity_hashes(
-    tmp_path, factory_file, capsys
-):
-    """provenance must surface both stored hashes, matching the node's own path.
+def test_provenance_reports_the_stored_identity(tmp_path, factory_file, capsys):
+    """provenance must surface the stored location and hash, matching the path.
 
-    Both hashes remain stored even though only provenance_hash names the call
-    directory. Tie output to metadata and path so schema changes cannot silently
-    leave either value empty.
+    Tie output to metadata and path so schema changes cannot silently leave
+    either value empty.
     """
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
@@ -1399,12 +1388,12 @@ def test_provenance_reports_the_stored_v4_identity_hashes(
     output = _real_output(nodes_dir, "b.txt")
     _rule, provenance_hash, _filename = output.relative_to(nodes_dir).parts
     metadata = tomlkit.parse((output.parent / ".rip" / "dependencies.toml").read_text())
-    rule_hash = metadata["identity"]["rule_hash"]
+    location = metadata["identity"]["location"]
 
     main(["provenance", str(output)])
 
     captured = capsys.readouterr().out
-    assert f"rule_hash = {rule_hash}" in captured
+    assert f"location = {location}" in captured
     assert f"provenance_hash = {provenance_hash}" in captured
 
 

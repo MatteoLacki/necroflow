@@ -47,9 +47,8 @@ def test_plan_partitions_calls_without_deleting_orphans(tmp_path):
     assert plan.reasons[second.a.rule_call.relative_path][0]["kind"] == "up_to_date"
 
 
-@pytest.mark.parametrize("reuse_unchanged", [False, True])
-def test_forced_parent_propagates_unless_reuse_is_enabled(tmp_path, reuse_unchanged):
-    """Only explicit content reuse defers descendants of a parent that will run."""
+def test_forced_parent_leaves_cached_descendants_open(tmp_path):
+    """Descendants of a parent that will run wait for its real bytes."""
     pipeline = _pipeline(tmp_path)
     pipeline.dag.require([pipeline.b])
     pipeline.dag.run()
@@ -57,17 +56,30 @@ def test_forced_parent_propagates_unless_reuse_is_enabled(tmp_path, reuse_unchan
     plan = plan_execution(
         pipeline.dag,
         forced_stale_call_keys={pipeline.a.rule_call.relative_path},
-        reuse_unchanged=reuse_unchanged,
     )
 
     assert plan.verdicts[pipeline.a.rule_call.relative_path] is Verdict.STALE
-    if reuse_unchanged:
-        assert pipeline.b.rule_call.relative_path not in plan.verdicts
-    else:
-        assert plan.verdicts[pipeline.b.rule_call.relative_path] is Verdict.STALE
+    assert pipeline.b.rule_call.relative_path not in plan.verdicts
     assert plan.reasons[pipeline.b.rule_call.relative_path] == (
         {"kind": "parent_will_run"},
     )
+
+
+def test_descendant_with_missing_outputs_is_decided_at_once(tmp_path):
+    """A child's own missing outputs make it run whatever its parent produces."""
+    pipeline = _pipeline(tmp_path)
+    pipeline.dag.require([pipeline.b])
+    pipeline.dag.run()
+    pipeline.b.path.unlink()
+
+    plan = plan_execution(
+        pipeline.dag,
+        forced_stale_call_keys={pipeline.a.rule_call.relative_path},
+    )
+
+    key = pipeline.b.rule_call.relative_path
+    assert plan.verdicts[key] is Verdict.MISSING
+    assert plan.reasons[key][0]["kind"] == "output_missing"
 
 
 def test_plan_records_invalidator_reason_from_one_observation(tmp_path):

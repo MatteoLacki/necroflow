@@ -33,9 +33,8 @@ class Verdict(Enum):
 class ExecutionPlan:
     """Required calls, inactive calls with workdirs, and their cache verdicts.
 
-    By default, rebuilding a parent also marks its descendants for execution.
-    With unchanged-output reuse enabled, descendants wait for real parent
-    bytes instead; `reasons` says why their verdict is still open.
+    A rebuilt parent does not decide its descendants: they wait for the real
+    parent bytes, and `reasons` says why their verdict is still open.
     """
 
     active: list[RuleCall]
@@ -69,7 +68,11 @@ def classify_call(
     missing = [str(output.path) for output in call.outputs if not output.path.exists()]
     if missing:
         return Verdict.MISSING, ({"kind": "output_missing", "paths": missing},)
-    stale = _own_state_reasons(call, forced) + _invalidator_reasons(call)
+    stale = (
+        _own_state_reasons(call, forced)
+        + _recipe_reasons(call)
+        + _invalidator_reasons(call)
+    )
     lineage, unchecked = _lineage_reasons(call, hashes, threads)
     stale += lineage
     if stale:
@@ -79,6 +82,24 @@ def classify_call(
     return Verdict.UP_TO_DATE, ({"kind": "up_to_date"},)
 
 
+def _settled_without_parents(
+    call: RuleCall, *, forced: bool
+) -> tuple[Verdict, tuple[Reason, ...]] | None:
+    """Return a verdict that no rebuilt parent can change, or None.
+
+    Missing outputs, forced invalidation, compromised state, and a changed
+    recipe make a call run whatever bytes its parents produce, so they are
+    reported at once.
+    """
+    missing = [str(output.path) for output in call.outputs if not output.path.exists()]
+    if missing:
+        return Verdict.MISSING, ({"kind": "output_missing", "paths": missing},)
+    own = _own_state_reasons(call, forced) + _recipe_reasons(call)
+    if own:
+        return Verdict.STALE, tuple(own)
+    return None
+
+
 def _own_state_reasons(call: RuleCall, forced: bool) -> list[Reason]:
     reasons: list[Reason] = []
     if forced:
@@ -86,6 +107,24 @@ def _own_state_reasons(call: RuleCall, forced: bool) -> list[Reason]:
     if call.is_compromised:
         reasons.append({"kind": "compromised_prior_state"})
     return reasons
+
+
+def _recipe_reasons(call: RuleCall) -> list[Reason]:
+    """Report a recipe that differs from the one recorded by the last run.
+
+    The reason lists each changed field with its recorded and current value,
+    so logs and explain can show what changed in the structure of the call.
+    """
+    recorded = call.read_recipe() or {}
+    current = call.recipe()
+    if recorded == current:
+        return []
+    changes = {
+        name: {"before": recorded.get(name), "after": current.get(name)}
+        for name in sorted(set(recorded) | set(current))
+        if recorded.get(name) != current.get(name)
+    }
+    return [{"kind": "recipe_changed", "changes": changes}]
 
 
 def _invalidator_reasons(call: RuleCall) -> list[Reason]:
@@ -166,7 +205,6 @@ def plan_execution(
     hash_threads: int = 1,
     hash_untrusted_parents: bool = True,
     store_refreshed_hashes: bool = False,
-    reuse_unchanged: bool = False,
 ) -> ExecutionPlan:
     """Find required and orphan calls, then classify every call with cached parents.
 
@@ -175,9 +213,9 @@ def plan_execution(
     `hash_untrusted_parents`, a parent whose stored hash is not trusted leaves
     its consumer UNDECIDED instead of being read in full.
     `store_refreshed_hashes` writes such fresh digests back; only node-store
-    lock holders may set it. By default, a call that will run forces its
-    descendants to run too. `reuse_unchanged` instead defers those descendants
-    until the rebuilt parent bytes can be compared with consumed hashes.
+    lock holders may set it. Descendants of a call that will run are left
+    open until the rebuilt parent bytes can be compared with consumed hashes,
+    so a rebuild that reproduces identical bytes keeps its consumers cached.
     """
     required = dag.required_call_keys
     plan = ExecutionPlan(
@@ -209,13 +247,13 @@ def plan_execution(
                 will_run.add(key)
         elif any(parent.relative_path in will_run for parent in call.parent_calls):
             will_run.add(key)
-            plan.reasons[key] = ({"kind": "parent_will_run"},)
-            if not reuse_unchanged:
-                plan.verdicts[key] = (
-                    Verdict.MISSING
-                    if any(not output.path.exists() for output in call.outputs)
-                    else Verdict.STALE
-                )
+            settled = _settled_without_parents(
+                call, forced=key in plan.forced_call_keys
+            )
+            if settled is None:
+                plan.reasons[key] = ({"kind": "parent_will_run"},)
+            else:
+                plan.verdicts[key], plan.reasons[key] = settled
         else:
             plan.reasons[key] = ({"kind": "parent_undecided"},)
     return plan

@@ -14,7 +14,7 @@ users can retrieve the same skill with `necroflow guide`.
 Prefer connected Necroflow MCP tools (`graph`, `outputs`, `explain`, `doctor`,
 `provenance`) for structured inspection; fall back to CLI `--json` commands.
 MCP setup: `pip install 'necroflow[mcp]'`, client launches `necroflow-mcp`.
-Execute jobs with `necroflow run`; cache deletion uses `necroflow gc`.
+Execute jobs with `necroflow run`; clean the node store with `rm` (see `docs/cli.md`).
 Inspection invokes workflow Python; doctor probes filesystem writability;
 dry runs can refresh stored hashes. See the usage skill for these boundaries.
 
@@ -57,7 +57,7 @@ testing conventions, and human review markers live in `docs/agent-internals.md`.
 | Write a scheduler | `.claude/skills/write-a-scheduler/SKILL.md`, `docs/schedulers.md` |
 | Construction, identity, labels, requests | `docs/rule-call-lifecycle.md` |
 | Execution, resources, failure handling | `docs/executor.md` |
-| CLI: guide, init, run, graph, outputs, provenance, doctor, explain, gc | `docs/cli.md` |
+| CLI: guide, init, run, graph, outputs, provenance, doctor, explain; cleaning the node store | `docs/cli.md` |
 | Job TOML/grids and validation | `docs/job-toml.md`, `docs/config-validation.md` |
 | Generated config files | `docs/generated-config-files.md` |
 | Feature map and recent notes | `features.txt`, `AI.md` (read as needed) |

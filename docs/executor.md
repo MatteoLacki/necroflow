@@ -51,9 +51,7 @@ MISSING, STALE, UP_TO_DATE, UNDECIDED
 
 Verdicts and their reasons belong to the invocation's `ExecutionPlan` (`plan.verdicts`, `plan.reasons`), not to the RuleCall, so `explain` and a run over the same DAG never share state. `UNDECIDED` arises only when untrusted parents may not be hashed, i.e. in `explain`.
 
-Planning is one pass in registration order, which is topological because a call is interned after the calls producing its inputs. By default, a call that will run also marks every active descendant for execution: `MISSING` if an output is absent, otherwise `STALE`, with reason `parent_will_run`. Execution still waits for every parent to succeed.
-
-With `reuse_unchanged=True` (`--reuse-unchanged` on the CLI), descendants of a parent that will run instead remain unclassified. After each parent finishes, the executor classifies those children against final parent bytes, allowing cache reuse when the bytes match.
+Planning is one pass in registration order, which is topological because a call is interned after the calls producing its inputs. Descendants of a call that will run remain unclassified, with reason `parent_will_run`, unless a reason of their own already decides them: absent outputs (`MISSING`), forced invalidation, or compromised state (`STALE`). After each parent finishes, the executor classifies the open children against final parent bytes, so identical bytes keep them cached. Execution still waits for every parent to succeed.
 
 An available call is:
 
@@ -74,21 +72,21 @@ consumed_hash = "blake3:<hash consumed by this call>"
 
 When classifying a consumer, Necroflow compares `consumed_hash` with each parent output's current hash from the same hasher. Missing, malformed, other-hasher, reordered, or mismatched parent metadata makes the consumer stale.
 
-Rebuilding a parent reruns its active descendants by default, regardless of byte equality. Only with `reuse_unchanged=True` may identical rebuilt bytes leave a consumer cached. Different bytes replay the consumer under either policy. This option remains outside fingerprints.
+Rebuilding a parent does not by itself rerun its descendants: identical rebuilt bytes leave a consumer cached, and different bytes replay it.
 
 Classification never writes dependency records; only successful call completion does. The one exception to read-only classification is the hash cache below: holders of the node-store lock (real runs and dry runs) may refresh a parent's stored hash.
 
-### Hash fast path and mtime
+### Hash fast path and stat signatures
 
 For each output, `.rip/{filename}.hash` stores the last successful tagged hash. Within one run, computed current hashes are memoized by Node key. A stored hash from another hasher is ignored and recomputed.
 
-Necroflow trusts the stored hash only when output mtime is not newer than the hash-file mtime. A newer output is hashed from current bytes. Thus mtime is hash invalidation for ordinary external edits, not cache identity.
+Necroflow trusts the stored hash only while the output's stat signature still equals the one recorded beside it in `.rip/{filename}.stat`: SHA-256 over the sorted `(relative path, kind, size, mtime_ns, ctime_ns, inode)` of the output and, for a directory, every entry below it. Any difference, including a renamed, added, or deleted entry, makes Necroflow hash the current bytes. ctime cannot be set by user tools, so an edit followed by restoring the old mtime (`touch -d`, `cp -p`, `rsync -t`) is still detected. Timestamps therefore only decide whether to reread an output; they never decide whether a call reruns.
 
-A parent that never reruns never refreshes its own stored hash, so without write-back an externally edited parent, a changed `@symlink` target, or a hasher switch would make every later run read the parent in full again. Lock holders therefore write a fresh digest back to `.rip/{filename}.hash`, unless the output's mtime changed while it was being hashed; the parent is then read once, not on every run. `explain` holds no lock, so it never hashes such a parent and never writes; it reports the consumer as undecided instead.
+An output changed within its filesystem's timestamp tick of being hashed could change again without changing its signature. On fine-grained filesystems Necroflow waits out the tick (about 10 ms) and hashes once more before storing the signature; on coarse ones (whole-second timestamps, such as FAT) it stores the digest without a signature, so the next check rehashes it once.
+
+A parent that never reruns never refreshes its own stored hash, so without write-back an externally edited parent, a changed `@symlink` target, or a hasher switch would make every later run read the parent in full again. Lock holders therefore write a fresh digest back to `.rip/{filename}.hash`, unless the output's stat signature changed while it was being hashed; the parent is then read once, not on every run. `explain` holds no lock, so it never hashes such a parent and never writes; it reports the consumer as undecided instead.
 
 Files hash their bytes. Directories hash sorted non-`.rip` relative paths plus file bytes.
-
-External edits that preserve or backdate output mtime are unsupported and can evade detection.
 
 ### Invalidators
 
@@ -214,7 +212,7 @@ Without `keep_going`, the first failure stops new submissions. Calls already run
 
 `dry_run=True` classifies currently available calls under the lock. It executes nothing, deletes nothing, and skips `on_complete`. Its only write is refreshing stored parent hashes it had to recompute, as a real run would.
 
-By default, descendants of calls that would run are also reported as `will_run = true`, with reason `parent_will_run`. With `--reuse-unchanged`, those descendants remain unknown until real parent bytes exist (`state = null`, `will_run = null`). Explain nests output Nodes under each RuleCall. The MCP explain tool accepts the equivalent `reuse_unchanged=True` argument.
+Descendants of calls that would run remain unknown until real parent bytes exist (`state = null`, `will_run = null`, reason `parent_will_run`), unless their own outputs are missing or they are forced or compromised. Explain nests output Nodes under each RuleCall.
 
 `explain` (CLI and MCP) takes no lock and may run beside a real run, so it never reads whole outputs and never writes. A consumer whose parent's stored hash is not trusted gets `state = "undecided"`, `will_run = null`, and reason `parent_hash_unchecked`; its descendants get `state = null` and reason `parent_undecided`. A real run or dry run settles them.
 
@@ -228,10 +226,9 @@ Cleanup is RuleCall-atomic:
 
 No individual sibling output cleanup exists.
 
-On a later run, rebuilding an intermediate removed by autoclean reruns its active
-descendants under the default policy. With `reuse_unchanged=True`, a cached
-consumer can survive that rebuild, and the intermediate is still cleaned after
-the consumer settles.
+On a later run, an intermediate removed by autoclean is rebuilt. If it comes
+back byte-identical, its cached consumers survive, and the intermediate is
+cleaned again after the consumers settle.
 
 ## CLI results
 
@@ -365,24 +362,23 @@ report   → data current SHA == consumed SHA   → UP_TO_DATE
 ```
 
 No runner is called. The report contains four cached `RuleCallExecution`
-entries without new durations. Current hashes use the stored hash while output
-mtime proves it safe; a newer output is rehashed. Hashes are memoized for the
+entries without new durations. Current hashes use the stored hash while the output's
+stat signature is unchanged; a changed output is rehashed. Hashes are memoized for the
 invocation.
 
 ### Rebuilt parent
 
-If `source` is forced stale, all active descendants rerun by default, even if
-every output is byte-identical:
+If `source` is forced stale, its descendants wait for its new bytes:
 
 ```text
 source   → rerun (forced)
-analyze  → rerun (parent will run)
-checksum → rerun (parent will run)
-report   → rerun (parent will run)
+analyze  → open (parent will run)
+checksum → open (parent will run)
+report   → open (parent will run)
 ```
 
-With `reuse_unchanged=True`, identical rebuilt source bytes instead preserve
-the `analyze` and `checksum` caches, and `report` remains cached too. If source
+Identical rebuilt source bytes preserve the `analyze` and `checksum` caches,
+and `report` remains cached too. If source
 bytes change, `analyze` and `checksum` become stale; `report` then reruns only
 when the resulting `data` bytes disagree with its consumed hash or its other
 cache checks require replay.
@@ -396,7 +392,7 @@ running finish and are recorded.
 
 - Node = typed output, dependency edge, result selector.
 - RuleCall = cache, state, scheduling, execution, report, cleanup unit.
-- mtime = stored-hash invalidation fast path, not freshness policy.
+- stat signature = stored-hash fast path, not freshness policy.
 - consumed content hash = immutable dependency freshness policy.
 - scheduling = RuleCall FIFO by default.
 - visible CLI results = requested Node copies.

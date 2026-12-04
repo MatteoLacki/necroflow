@@ -26,7 +26,7 @@ from necroflow import (
     command,
     outputs,
 )
-from necroflow.containers import docker_argv
+from necroflow.containers import CONTAINER_POLICY, docker_argv
 from necroflow.fingerprints import PROVENANCE_HASH_DOMAIN, canonical_bytes
 
 IMAGE = "example.org/tool@sha256:" + "0" * 64
@@ -236,7 +236,7 @@ def test_empty_container_callback_body_is_rejected(tmp_path):
 
 
 def test_docker_settings_change_consumer_and_descendant_paths(tmp_path):
-    """Image, platform, and run args are lineage for consumers and descendants.
+    """Image, platform, and run args are arguments, so lineage for descendants.
 
     Switching back to an earlier value reuses the earlier canonical Nodes.
     """
@@ -254,15 +254,14 @@ def test_docker_settings_change_consumer_and_descendant_paths(tmp_path):
     for variant in variants:
         other = docker_copy(p, text, env=variant)
         assert other.relative_path != first.relative_path
-        assert other.rule_call.rule_hash == first.rule_call.rule_hash
+        assert other.rule_call.recipe() == first.rule_call.recipe()
         assert plain_copy(p, other).relative_path != first_child.relative_path
     assert docker_copy(p, text, env=Docker(IMAGE, platform="linux/amd64")) is first
 
 
-def test_host_rules_do_not_carry_container_policy(tmp_path):
-    """Adding container support must not move any host-only call.
-
-    Only container-capable rules add the policy version to provenance.
+def test_container_policy_is_recipe_not_provenance(tmp_path):
+    """The container policy version is part of the recipe of container-capable
+    rules only, and never part of a provenance hash.
     """
     docker = Docker(IMAGE, platform="linux/amd64")
     dag = DAG(tmp_path / "nodes")
@@ -276,15 +275,16 @@ def test_host_rules_do_not_carry_container_policy(tmp_path):
         canonical_bytes(
             {
                 "domain": PROVENANCE_HASH_DOMAIN,
-                "rule_hash": host.rule_hash,
-                "config": {},
-                "execution_context": {},
-                "parents": host._parent_identity(),
+                "rule": host.rule.__name__,
+                "location": host.rule.location,
+                "arguments": host._positional_arguments(),
             },
             path="provenance",
         )
     ).hexdigest()
     assert host.provenance_hash == expected
+    assert "container_policy" not in host.recipe()
+    assert with_env.recipe()["container_policy"] == CONTAINER_POLICY
     assert with_env.container is None
 
 

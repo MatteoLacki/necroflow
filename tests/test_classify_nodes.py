@@ -103,7 +103,6 @@ def test_forced_parent_same_bytes_keeps_immutable_child_cached(tmp_path):
     report = run(
         second.dag,
         forced_stale_call_keys={second.source.rule_call.relative_path},
-        reuse_unchanged=True,
     )
 
     assert report[second.source.rule_call.relative_path.as_posix()].cached is False
@@ -126,7 +125,6 @@ def test_forced_parent_changed_bytes_replays_immutable_child(tmp_path):
         second.dag,
         forced_stale_call_keys={second.source.rule_call.relative_path},
         rule_call_runner=changed_runner,
-        reuse_unchanged=True,
     )
 
     assert report[second.result.rule_call.relative_path.as_posix()].cached is False
@@ -150,6 +148,46 @@ def test_external_parent_edit_invalidates_hash_fast_path(tmp_path):
     assert plan.reasons[second.result.rule_call.relative_path][0]["kind"] == (
         "parent_content_changed"
     )
+
+
+def test_parent_edit_with_restored_mtime_is_still_detected(tmp_path):
+    """Restoring the old mtime after an edit cannot hide it: ctime still moves."""
+    first = _pipeline(tmp_path)
+    run(first.dag)
+    original = first.source.path.stat()
+    first.source.path.write_text("Z" * original.st_size)  # same size, new bytes
+    os.utime(first.source.path, ns=(original.st_atime_ns, original.st_mtime_ns))
+    assert first.source.path.stat().st_mtime_ns == original.st_mtime_ns
+
+    second = _pipeline(tmp_path)
+    plan = plan_execution(second.dag)
+
+    assert plan.verdicts[second.result.rule_call.relative_path] is Verdict.STALE
+    assert plan.reasons[second.result.rule_call.relative_path][0]["kind"] == (
+        "parent_content_changed"
+    )
+
+
+def test_matching_stat_signature_trusts_stored_hash_without_reading(
+    tmp_path, monkeypatch
+):
+    """An unchanged output is never reread: its stored hash is trusted."""
+    from necroflow.hashers import Blake3Hasher
+
+    run(_pipeline(tmp_path).dag)
+    reads = []
+    real = Blake3Hasher.hash_path
+
+    def counting(self, path, threads):
+        reads.append(path)
+        return real(self, path, threads)
+
+    monkeypatch.setattr(Blake3Hasher, "hash_path", counting)
+    second = _pipeline(tmp_path)
+    plan = plan_execution(second.dag)
+
+    assert plan.verdicts[second.result.rule_call.relative_path] is Verdict.UP_TO_DATE
+    assert reads == []
 
 
 def test_directory_entry_rename_invalidates_stored_hash_fast_path(tmp_path):
@@ -386,7 +424,7 @@ def test_invalidated_parent_rerun_in_place_with_new_bytes_reruns_child(tmp_path)
 
     spec.write_text("v2")
     second = _spec_pipeline(tmp_path / "out", spec)
-    report = run(second.dag, reuse_unchanged=True)
+    report = run(second.dag)
 
     assert second.source.path == first.source.path
     assert report[second.source.rule_call.relative_path.as_posix()].cached is False
@@ -395,23 +433,16 @@ def test_invalidated_parent_rerun_in_place_with_new_bytes_reruns_child(tmp_path)
 
 
 def test_invalidated_parent_rerun_in_place_with_same_bytes(tmp_path):
-    """Identical rebuilt bytes rerun the consumer by default, reuse it on opt-in.
+    """Identical rebuilt bytes keep the consumer cached.
 
-    Guards against over-correction: with ``reuse_unchanged`` a no-op parent
-    rerun must not cascade.
+    Guards against over-correction: a no-op parent rerun must not cascade.
     """
     spec = tmp_path / "spec.txt"
     spec.write_text("v1:a")
     run(_spec_pipeline(tmp_path / "out", spec).dag)
 
     spec.write_text("v1:b")  # invalidator token changes, cut output does not
-    default = _spec_pipeline(tmp_path / "out", spec)
-    report = run(default.dag)
-    assert report[default.source.rule_call.relative_path.as_posix()].cached is False
-    assert report[default.result.rule_call.relative_path.as_posix()].cached is False
-
-    spec.write_text("v1:c")
-    reuse = _spec_pipeline(tmp_path / "out", spec)
-    report = run(reuse.dag, reuse_unchanged=True)
-    assert report[reuse.source.rule_call.relative_path.as_posix()].cached is False
-    assert report[reuse.result.rule_call.relative_path.as_posix()].cached is True
+    rebuilt = _spec_pipeline(tmp_path / "out", spec)
+    report = run(rebuilt.dag)
+    assert report[rebuilt.source.rule_call.relative_path.as_posix()].cached is False
+    assert report[rebuilt.result.rule_call.relative_path.as_posix()].cached is True

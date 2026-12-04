@@ -58,35 +58,51 @@ for a runnable example.
 
 ## Caching
 
-Fingerprint v4 computes two full SHA-256 identities but uses only the complete call identity in paths:
+Each call is addressed by one SHA-256 `provenance_hash` (identity format v5).
+It covers what the call is asked to do, never how the rule does it:
 
-- `rule_hash` describes the local recipe: rule name, command or built-in recipe
-  identity, declared input types, and output types with filenames.
-- `provenance_hash` describes one invocation: the `rule_hash`, effective config,
-  selected shell, and ordered parent identities, including their provenance hashes and output names.
+- the rule name and location (`module.qualname` of a decorated function; built-in
+  rules are located by their output Node type);
+- every argument by position, defaults filled in, parameter names left out;
+- each parent by its `provenance_hash` and output position.
+
+How the rule runs is its **recipe**: the unfilled template (or a built-in's
+recipe identity), the parameter names in order, the shell path, and the
+container policy of container-capable rules. The recipe is stored as text in
+`.rip/dependencies.toml` and compared on the next run. A different recipe makes
+the call STALE with reason `recipe_changed`: it reruns in its existing
+provenance folder, and the log notes that the structure of the call changed,
+listing each changed field. Its children rerun only if the rebuilt outputs'
+content hashes differ.
 
 Each output lives at
 `nodes/{rule}/{provenance_hash}/{filename}`. The canonical
 rule-call key omits the filename; the canonical node key includes it.
-`node.rule_hash`, `node.provenance_hash`, and `node.relative_path` expose these
-values. Constraints and `repeat` remain excluded.
+`node.provenance_hash` and `node.relative_path` expose these values; the rule's
+`location` attribute holds its location. Constraints and `repeat` remain excluded.
 
-V4 paths intentionally break compatibility with earlier layouts. Old cache
+Changing a default moves the calls that omit it to a new folder, and renaming a
+rule or moving it to another module moves all its calls; old folders stay until
+removed (see [Cleaning the node store](cli.md#cleaning-the-node-store)). Two
+branches sharing one `nodes/` directory that define a rule differently write to
+the same folders and may overwrite each other's results.
+
+V5 paths intentionally break compatibility with earlier layouts. Old cache
 directories are not probed, migrated, or reused.
 
 During path resolution, necroflow validates generated paths against the filesystem's `NAME_MAX` and `PATH_MAX` limits. If a rule name, filename, output directory, or complete generated path would exceed those limits, path resolution fails before execution starts.
 
 Rules that may run in Docker (a `{env}:` template prefix, or an executable declaration with a
-`Docker` input) add a `container_policy` version to the provenance execution
-context. It is bumped when framework-owned launch semantics change. Host-only
-calls keep their payload unchanged. `dependencies.toml` records the selected
+`Docker` input) add a `container_policy` version to their recipe. It is bumped
+when framework-owned launch semantics change, which reruns those calls in place.
+Host-only recipes carry no policy. `dependencies.toml` records the selected
 input as `execution.container_input`; the Docker settings appear under `config`.
 Removing a local Docker image invalidates nothing.
 
 ### Command work directories
 
-Commands may use the built-in `{workdir}` placeholder to refer to the rule-call
-output directory: `nodes/{rule}/{provenance_hash}` by default.
+Commands may use the built-in `{workdir}` placeholder to refer to the call's
+provenance folder: `nodes/{rule}/{provenance_hash}` by default.
 
 ```python
 @command
@@ -103,7 +119,7 @@ still participate in identity. Any static-template placeholder that does
 appear must be a declared input/output, a command-visible constraint, or a
 built-in placeholder such as `{workdir}`.
 
-The v4 provenance hash canonically supports ordinary scalar values,
+The provenance hash canonically supports ordinary scalar values,
 paths, dates/times, sequences, string-keyed mappings, and sets. Unsupported
 custom objects fail with a diagnostic identifying the config field.
 Fingerprint policy is framework-owned; custom fingerprint providers and the
@@ -133,9 +149,7 @@ Invalidators are evaluated when the owning RuleCall becomes classifiable. After 
 
 A RuleCall is the cache unit. Requesting any co-output activates, validates, hashes, retains, reports, and cleans every declared output together. Only requested Nodes are copied into visible `results/`.
 
-After success, each consumer records `consumed_hash` for every parent Node in `dependencies.toml`. Missing, malformed, or other-hasher consumed hashes are stale. By default, rebuilding a call also reruns all its active descendants, even if it produces identical bytes. This includes rebuilds caused by forced invalidation, missing outputs, or compromised state.
-
-Pass `--reuse-unchanged` to the CLI or `reuse_unchanged=True` to `dag.run()` to preserve consumers when rebuilt parent bytes still match their recorded consumed hashes and their other cache checks pass. Under this policy, descendant classification waits until parents settle. With either policy, external edits to cached parent outputs are checked against consumed hashes. The reuse option affects execution policy, not fingerprints or output paths.
+After success, each consumer records `consumed_hash` for every parent Node in `dependencies.toml`. Missing, malformed, or other-hasher consumed hashes are stale. Rebuilding a call does not by itself rerun its descendants, whatever caused the rebuild (forced invalidation, missing outputs, or compromised state). A descendant whose only reason to run is a rebuilt parent waits until the parent settles, then compares the parent's new bytes with its recorded consumed hash: identical bytes keep it cached, different bytes rerun it. A descendant whose own outputs are missing, or that is forced or compromised, runs regardless. External edits to cached parent outputs are checked against consumed hashes in the same way.
 
 ### Content hashers
 
@@ -143,13 +157,13 @@ Output bytes are hashed by a pluggable hasher: BLAKE3 by default, `sha256` built
 
 Hashing uses threads without oversubscribing: a call's outputs are hashed with that call's own `threads` resource, which it still holds while being completed; hashes taken while planning, before anything runs, and when copying results, after everything has finished, use the full `-c` cap; parents rehashed mid-run use only the threads no running call holds. BLAKE3 splits each file across those threads; `sha256` ignores them.
 
-Current hashes use `.rip/{filename}.hash` as an mtime-gated fast path. The stored digest is trusted when output mtime is no newer than hash-file mtime; otherwise current bytes are hashed. Hashes are memoized during one invocation. Real runs and dry runs, which hold the node-store lock, write such a fresh digest back unless the output changed while it was hashed, so an edited parent is read once rather than on every run. `explain` never hashes these parents and reports their consumers as undecided. External edits preserving or backdating mtime are unsupported.
+Current hashes use `.rip/{filename}.hash` as a fast path. The stored digest is trusted only while the output's stat signature (size, mtime, ctime, and inode of the output and every entry below it) equals the one recorded in `.rip/{filename}.stat`; otherwise current bytes are hashed. Hashes are memoized during one invocation. Real runs and dry runs, which hold the node-store lock, write such a fresh digest back unless the output changed while it was hashed, so an edited parent is read once rather than on every run. `explain` never hashes these parents and reports their consumers as undecided. Edits that restore an old mtime are still detected, because ctime cannot be set by user tools.
 
 Persistent state that changes outside the DAG does not belong in a node workdir. A workdir is a function of its declared inputs, so any identity change gives a fresh empty one; state that must outlive that belongs outside the node store, passed in as a path.
 
 - Re-running with identical identity and unchanged evidence is a cache hit.
-- Changing upstream parameters, commands, or contracts produces new paths.
-- ``.rip/dependencies.toml` stores both hashes, the exact canonical recipe payload, accumulated config, declared outputs, canonical parents, and `consumed_hash` values.
+- Changing upstream arguments produces new paths; changing a recipe reruns in place.
+- `.rip/dependencies.toml` stores the identity (format, location, provenance hash), the recipe, accumulated config, declared outputs, canonical parents, and `consumed_hash` values.
 - `.rip/{filename}.hash` stores each declared output's tagged content hash.
 - `.rip/state` stores call state (`running`, `up_to_date`, `failed`, or `interrupted`). A leftover or unknown non-success value compromises the whole call.
 
@@ -173,18 +187,18 @@ def build(P, config):
 
 Direct Python callers use `symlink(Mzml, path, pipeline=P)`. The helper compiles
 an ordinary `symlink_Mzml` rule with output name `file`; it creates the link only
-during execution. Type identity and path determine its address, so aliases,
+during execution. Type identity and path determine its provenance folder, so aliases,
 subpipeline prefixes, and equivalent workflows share one call within a DAG.
 Use `symlink_file_rule(name, Type)` when an explicit rule name is needed.
 The old `@symlink_file` decorator has been removed; migrating to the generated
-rule changes cache addresses when the old rule had a different identity.
+rule changes provenance folders when the old rule had a different identity.
 
 `$(realpath ...)` resolves to an absolute path so the symlink survives if the
 working directory changes; see `examples/sage_recal/pipeline.py` for a
 runnable version. Once the file is behind a symlinked node, the normal
 stored-hash fast path and consumed-hash comparison apply automatically:
-`Path.stat()` follows the symlink to the real file, so editing it normally bumps the
-mtime necroflow sees, invalidates the stored-hash fast path, and exposes changed
+`Path.stat()` follows the symlink to the real file, so editing it changes the
+stat signature necroflow sees, invalidates the stored-hash fast path, and exposes changed
 bytes to each downstream consumer. No
 `Node.invalidator` is needed for this case — the existing STALE machinery
 already covers it once the file is a real node in the DAG.
@@ -212,7 +226,7 @@ trick at all.)
 **Only one necroflow operation may mutate a given node store at a time.**
 `run()` acquires an exclusive lock on `nodes/.rip/necroflow.lock` (via
 `fcntl.flock`) at startup; CLI result materialization completes before that lock
-is released. `necroflow gc` holds the same lock while scanning and deleting. A
+is released. A
 second operation targeting the same node store fails immediately. Running two
 instances against *overlapping* node stores (for example `nodes` and
 `nodes/sub`) remains unsupported because no OS primitive detects the overlap.
@@ -234,10 +248,9 @@ filesystem failures during the eventual metadata write can still occur.
 ### Resources and inline recipes
 
 Resource annotations, defaults, call overrides, and resource-file contents are
-excluded from both identity hashes. Ordinary scalar settings still participate.
-All executable declarations hash their normalized body AST and Python identity,
-including bodies containing only outputs and a literal shell call. The constructed
-shell string is not the recipe identity. Migrating from removed template/callback
-APIs changes recipe hashes; existing executable hashes remain stable.
+excluded from the provenance hash. Ordinary scalar settings still participate.
+An executable declaration's recipe is the template its body builds, so a
+resource value written into the template (say with an f-string) becomes part of
+the recipe; use placeholders such as `{threads}` instead.
 Executed resource quantities are recorded separately as `resources` in
 `dependencies.toml`. Cache reuse never rewrites historical execution resources.

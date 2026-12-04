@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from necroflow.config import load_callable
-from necroflow.fs import _output_mtime
+from necroflow.fs import stat_signature
 
 if TYPE_CHECKING:
     from necroflow.nodes import Node
@@ -31,6 +31,13 @@ _HASH_CHUNK_SIZE = 1024 * 1024
 # that hashing never holds more than one chunk however big the output is.
 _PARALLEL_CHUNK_SIZE = 64 * 1024 * 1024
 _NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9_.-]*")
+# An output may change again within the same filesystem timestamp tick in
+# which it was hashed without changing its stat signature. Fine-grained
+# filesystems (timestamps not whole seconds) tick within ~10 ms: wait that out
+# and hash once more. Coarse ones (FAT: 2 s) would stall too long, so their
+# signature is withheld and the hash is checked again next time.
+_FINE_TICK_NS = 10_000_000
+_COARSE_TICK_NS = 2_000_000_000
 
 
 @runtime_checkable
@@ -164,12 +171,14 @@ def is_tagged_by(value: object, hasher: Hasher) -> bool:
 class OutputHashes:
     """Current tagged content hashes of Node outputs during one invocation.
 
-    A stored `.rip/{filename}.hash` is trusted while the output is no newer
-    than it and `hasher` made it; otherwise the output is read in full.
-    Without `may_hash`, an untrusted stored hash gives None instead of a full
-    read. With `store`, a fresh digest replaces the stored one so later runs
-    trust it again, unless the output changed while it was being hashed. Only
-    node-store lock holders may store.
+    A stored `.rip/{filename}.hash` is trusted while the output's stat
+    signature still equals the one stored beside it in `.rip/{filename}.stat`
+    and `hasher` made it; otherwise the output is read in full. Timestamps
+    therefore only decide whether to reread an output, never whether a call
+    reruns. Without `may_hash`, an untrusted stored hash gives None instead of
+    a full read. With `store`, a fresh digest replaces the stored one so later
+    runs trust it again, unless the output changed while it was being hashed.
+    Only node-store lock holders may store.
     """
 
     def __init__(self, hasher: Hasher, *, may_hash: bool = True, store: bool = False):
@@ -183,24 +192,60 @@ class OutputHashes:
         known = self._digests.get(node.relative_path)
         if known is not None:
             return known
-        mtime = _output_mtime(node.path)
-        hash_file = node.hash_file
-        if hash_file.exists() and mtime <= hash_file.stat().st_mtime_ns:
-            stored = hash_file.read_text().strip()
-            if is_tagged_by(stored, self.hasher):
-                self._digests[node.relative_path] = stored
-                return stored
+        signature, _ = stat_signature(node.path)
+        stored = _trusted_stored_hash(node, signature)
+        if stored is not None and is_tagged_by(stored, self.hasher):
+            self._digests[node.relative_path] = stored
+            return stored
         if not self.may_hash:
             return None
         digest = tagged_hash(self.hasher, node.path, threads)
-        if self.store and _output_mtime(node.path) == mtime:
-            hash_file.write_text(digest)
+        if self.store:
+            self._store(node, digest, signature, threads)
         self._digests[node.relative_path] = digest
         return digest
 
     def record(self, node: Node, threads: int) -> str:
         """Hash a freshly produced output and store its digest."""
+        node.stat_file.unlink(missing_ok=True)
+        signature, _ = stat_signature(node.path)
         digest = tagged_hash(self.hasher, node.path, threads)
-        node.hash_file.write_text(digest)
+        self._store(node, digest, signature, threads)
         self._digests[node.relative_path] = digest
         return digest
+
+    def _store(self, node: Node, digest: str, signature: str, threads: int) -> None:
+        """Store `digest` with the stat signature it was computed under.
+
+        Nothing is stored if the output changed while it was hashed. An
+        output changed within its filesystem's timestamp tick could still
+        change unseen, so it is hashed again after the tick (fine-grained
+        filesystems) or stored without a signature, hence untrusted
+        (coarse ones).
+        """
+        after, newest = stat_signature(node.path)
+        if after != signature:
+            return
+        tick = _COARSE_TICK_NS if newest % 1_000_000_000 == 0 else _FINE_TICK_NS
+        remaining = newest + tick - time.time_ns()
+        if 0 < remaining and tick == _FINE_TICK_NS:
+            time.sleep(remaining / 1e9)
+            again = tagged_hash(self.hasher, node.path, threads)
+            if again != digest or stat_signature(node.path)[0] != signature:
+                return
+            remaining = 0
+        node.hash_file.write_text(digest)
+        if remaining <= 0:
+            node.stat_file.write_text(signature)
+        else:
+            node.stat_file.unlink(missing_ok=True)
+
+
+def _trusted_stored_hash(node: Node, signature: str) -> str | None:
+    """Return the stored digest if its recorded stat signature still matches."""
+    try:
+        if node.stat_file.read_text().strip() != signature:
+            return None
+        return node.hash_file.read_text().strip()
+    except FileNotFoundError:
+        return None

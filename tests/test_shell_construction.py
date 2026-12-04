@@ -33,10 +33,7 @@ def test_body_executes_per_call_before_interning(tmp_path, capsys):
     assert first is construct(pipeline, "hello")
     assert capsys.readouterr().out.count("construct hello") == 2
     assert len(pipeline.dag.calls) == 1
-    assert first.rule_call.compute_identity()[1:] == (
-        first.rule_hash,
-        first.provenance_hash,
-    )
+    assert first.rule_call.compute_provenance_hash() == first.provenance_hash
     pipeline.result = first
     pipeline.finish()
     pipeline.dag.require(pipeline.sinks())

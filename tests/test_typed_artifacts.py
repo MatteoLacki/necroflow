@@ -18,7 +18,6 @@ from necroflow import (
     run,
     workflow,
 )
-from necroflow.fingerprints import _command_identity
 from necroflow.rules import Inputs, Outputs
 
 
@@ -108,8 +107,8 @@ def test_scoped_subtype_and_keyword_only_input(tmp_path):
     assert type(pipeline.done.parents[0]) is SpecializedRaw
 
 
-def test_template_identity_matches_pre_merge_fixture(tmp_path):
-    """Changing the artifact base/layout does not invalidate template identities."""
+def test_provenance_hashes_match_v5_fixture(tmp_path):
+    """Pin the v5 encoding: an accidental change would move every cached call."""
     pipeline = Pipeline(DAG(tmp_path))
     raw = Command._create(
         "source", Inputs(text=str), Outputs(raw=Raw), "echo {text} > {raw}"
@@ -117,15 +116,9 @@ def test_template_identity_matches_pre_merge_fixture(tmp_path):
     done = Command._create(
         "copy", Inputs(raw=Raw), Outputs(done=Done), "cp {raw} {done}"
     )(pipeline, raw)
-    assert [(node.rule_hash, node.provenance_hash) for node in (raw, done)] == [
-        (
-            "321ecc00d6c5addbb06e1a1017c2c2ad8376046903cb0a8f28cc1b19e0184b28",
-            "591223b7cb49f765cc12e4a4eaaf4f704f4cf34dc15aa4016f21082a3ba0b513",
-        ),
-        (
-            "106f4ec96c5613a4b94acbe5baf436b3cd00be9ac5be54ca3edff61cb241eae0",
-            "3ec01bb1900a96977c1edaca4d4259fb030a1501e91d76499c0d776a6eb284d4",
-        ),
+    assert [node.provenance_hash for node in (raw, done)] == [
+        "cb05b05f06452073eaacc088d0dbeff2f21b4e2cd6a0147be1279b981fce1be9",
+        "c6332f8c3633ab7e5b60784f9a99c7adb1c921800edee87290f41b45b00bd0ea",
     ]
 
 

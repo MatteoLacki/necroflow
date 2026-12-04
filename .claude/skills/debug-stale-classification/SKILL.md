@@ -25,18 +25,18 @@ Explain reports RuleCalls in registration order with nested output Nodes. Reason
 3. Non-`up_to_date` persisted state, forced call key, or changed output invalidator makes call `STALE`.
 4. A parent scheduled for execution also marks active descendants for replay by default. Every child still waits until all parents settle successfully.
 5. For every parent Node, compare recorded `dependencies.toml: consumed_hash` with current bytes.
-6. Missing or malformed consumed metadata is stale. Matching hashes preserve a cache when parents did not rerun, or when `reuse_unchanged=True` explicitly allows reuse after rebuilding them.
+6. Missing or malformed consumed metadata is stale. Matching hashes preserve a cache, whether or not the parents were rebuilt in this run.
 7. Existing inactive call workdirs are listed in `plan.orphans`; they never run.
 8. Verdicts and reasons are in `plan.verdicts` / `plan.reasons` from `plan_execution(dag)`, not on the RuleCall.
 
-Current hashes trust `.rip/{filename}.hash` only while output mtime is no newer than hash-file mtime. Newer outputs are rehashed. External edits preserving or backdating mtime are unsupported.
+Current hashes trust `.rip/{filename}.hash` only while the output's stat signature (size, mtime, ctime, inode of every entry) equals `.rip/{filename}.stat`. Any change is rehashed, including edits that restore the old mtime.
 
 ## Frequent causes
 
 - Different identity: command, config, contracts, shell path, or parent lineage changed. New path is missing; old path may be orphan.
 - Missing sibling: one absent co-output makes atomic call missing.
 - Missing consumed hash: legacy or malformed dependency metadata forces safe replay.
-- Parent rebuilt, child cached: `--reuse-unchanged` was enabled and output bytes were identical.
+- Parent rebuilt, child cached: the rebuilt output bytes were identical to the child's consumed hash.
 - Parent rebuilt, child replayed: default cascading policy, changed output bytes, or another child cache check required replay.
 - Bare external path string: fingerprint includes path text, not external bytes. Ingest with `symlink(Type, path)`, use an invalidator, or include content in config.
 - Leftover `.rip/state = running`: compromised call reruns (a crash or kill; a failure elsewhere no longer leaves running siblings unrecorded).

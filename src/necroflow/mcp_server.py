@@ -1,9 +1,9 @@
 """necroflow MCP server — read-only pipeline introspection over stdio or HTTP.
 
 Exposes the same JSON payloads as `necroflow graph|outputs|explain|doctor|provenance
---json`, without a subprocess/parse round-trip. Deliberately excludes `run` and `gc`:
-those execute or delete, and belong behind a visible shell command an operator
-approves, not an opaque MCP tool call.
+--json`, without a subprocess/parse round-trip. Deliberately excludes `run`: it
+executes, and belongs behind a visible shell command an operator approves, not
+an opaque MCP tool call.
 
 Optional install: `pip install necroflow[mcp]`. Run with `necroflow-mcp` and register
 it with an MCP client such as Claude Code. Defaults to stdio (spawned as a child
@@ -38,7 +38,7 @@ mcp = MCPServer(
         "shelling out to `necroflow graph|outputs|explain|doctor|provenance --json` "
         "for the same job TOML files — identical data, already parsed. None of "
         "these tools execute rules, write to the node store, or delete anything; "
-        "use the `necroflow run`/`gc` CLI commands via a shell for that, so the "
+        "use `necroflow run` (or `rm` on the node store) via a shell for that, so the "
         "operator sees the real command before approving it."
     ),
 )
@@ -134,13 +134,10 @@ def explain(
     results_dir: str | None = None,
     outdir: str | None = None,
     resources: str | None = None,
-    reuse_unchanged: bool = False,
 ) -> dict:
     """Explain which RuleCalls would run and why, without executing them."""
     try:
         extra = ["--node", node] if node is not None else []
-        if reuse_unchanged:
-            extra.append("--reuse-unchanged")
         args = _root_args(
             "explain",
             jobs,

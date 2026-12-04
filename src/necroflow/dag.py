@@ -60,8 +60,15 @@ class DAG:
             }
             if candidate != expected:
                 raise ValueError(
-                    f"fingerprint collision for {call.relative_path}: "
-                    "declared outputs do not match the canonical RuleCall"
+                    f"two rules named {call.rule.__name__!r} at location "
+                    f"{call.rule.location!r} declare different outputs for "
+                    f"{call.relative_path}; give one of them another name"
+                )
+            if existing.recipe() != call.recipe():
+                raise ValueError(
+                    f"two rules named {call.rule.__name__!r} at location "
+                    f"{call.rule.location!r} run different recipes for "
+                    f"{call.relative_path}; give one of them another name"
                 )
             return existing
         self._calls[call.relative_path] = call

@@ -122,8 +122,8 @@ outputs or write the node store; an unchecked parent hash can leave a verdict
 undecided. Dry runs may hash outputs and store refreshed digests. Doctor does
 not guarantee that external tools are installed or that shell commands succeed.
 
-A rebuilt call reruns active descendants by default. `--reuse-unchanged` allows
-consumers to remain cached when rebuilt parent bytes match recorded hashes.
+A rebuilt call reruns its consumers only when its output bytes change:
+consumers stay cached when rebuilt parent bytes match their recorded hashes.
 Failed-command logs live in the call workdir's `.rip/job.log`.
 
 ## Further reference

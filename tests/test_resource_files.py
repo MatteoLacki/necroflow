@@ -156,7 +156,6 @@ def test_typed_float_and_memory_resources(tmp_path):
     pipeline.result = make(pipeline)
     call = pipeline.result.rule_call
     assert call.resources == {"threads": 1, "gpu": 0.5, "ram": 2**31, "scratch": 2**32}
-    assert plain.rule_hash == call.rule_hash
     assert plain.provenance_hash == call.provenance_hash
     pipeline.finish()
     pipeline.dag.require(pipeline.sinks())

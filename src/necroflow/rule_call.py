@@ -18,10 +18,7 @@ from necroflow.hashers import OutputHashes, load_hasher
 from necroflow.fingerprints import (
     IDENTITY_FORMAT,
     PROVENANCE_HASH_DOMAIN,
-    _rule_identity,
     canonical_bytes,
-    hash_rule_identity,
-    python_identity,
 )
 
 if TYPE_CHECKING:
@@ -75,6 +72,15 @@ def _encode_config(config: Mapping) -> tuple[dict, list[list[str | int]]]:
         return value
 
     return encode(config, []), null_paths
+
+
+def _lineage(node: Node) -> dict[str, Any]:
+    """Name a parent output by its call's provenance hash and output position."""
+    outputs = list(node.rule_call.rule.outputs.specs)
+    return {
+        "provenance_hash": node.provenance_hash,
+        "output": outputs.index(node.output_name),
+    }
 
 
 def _safe_path_component(value: str, *, kind: str) -> str:
@@ -170,8 +176,6 @@ class RuleCall:
     resource_requests: dict[str, Any] | None = None
     parents: list[Node] = field(init=False)
     parent_calls: list[RuleCall] = field(init=False)
-    rule_identity: dict[str, Any] = field(init=False)
-    rule_hash: str = field(init=False)
     provenance_hash: str = field(init=False)
     relative_path: Path = field(init=False)
     # (selected Docker input or None, command body), cached after first use.
@@ -196,56 +200,31 @@ class RuleCall:
                 continue
             seen.add(parent_call.relative_path)
             self.parent_calls.append(parent_call)
-        self.rule_identity, self.rule_hash, self.provenance_hash = (
-            self.compute_identity()
-        )
+        self.provenance_hash = self.compute_provenance_hash()
         rule_component = _safe_path_component(self.rule.__name__, kind="rule name")
         self.relative_path = Path(rule_component) / self.provenance_hash
 
-    def compute_identity(self) -> tuple[dict[str, Any], str, str]:
-        """Return this call's canonical recipe and two identity hashes."""
-        from necroflow.construction import Executable
+    def _positional_arguments(self) -> list[dict[str, Any]]:
+        """Return every argument in declaration order, without parameter names.
 
-        rule_identity = _rule_identity(
-            rule_name=self.rule.__name__,
-            command=(
-                self.rule.command
-                if isinstance(self.rule.command, Executable)
-                else self.command
-            ),
-            recipe_identity=self.rule.recipe_identity,
-            input_types=self.rule.inputs.specs,
-            output_types=self.rule.outputs.specs,
-        )
-        rule_hash = hash_rule_identity(rule_identity)
-        return rule_identity, rule_hash, self.compute_provenance_hash(rule_hash)
-
-    def _parent_identity(self) -> list[dict[str, Any]]:
-        """Return canonical parent lineage grouped by declared input name."""
-        parents = []
-        for name, parent in self.inputs.items():
-            if isinstance(parent, tuple):
-                parents.append(
-                    {
-                        "name": name,
-                        "group": [
-                            {
-                                "provenance_hash": item.provenance_hash,
-                                "output": item.output_name or "",
-                            }
-                            for item in parent
-                        ],
-                    }
-                )
+        Positional inputs come first, then keyword inputs, defaults already
+        filled in. A parent is named by its lineage, so renaming a parameter or
+        changing a default that no call uses leaves the provenance hash alone.
+        """
+        arguments: list[dict[str, Any]] = []
+        for name, _contract in self.rule._pos_inputs:
+            if name in self.inputs:
+                value = self.inputs[name]
+                if isinstance(value, tuple):
+                    arguments.append({"parents": [_lineage(item) for item in value]})
+                else:
+                    arguments.append({"parent": _lineage(value)})
+            elif name in self.input_values:
+                arguments.append({"value": self.input_values[name]})
             else:
-                parents.append(
-                    {
-                        "name": name,
-                        "provenance_hash": parent.provenance_hash,
-                        "output": parent.output_name or "",
-                    }
-                )
-        return parents
+                arguments.append({"absent": True})
+        arguments.extend({"value": self.config[name]} for name in self.rule._kw_inputs)
+        return arguments
 
     def _positional_input_order(self) -> list[str]:
         """Return declaration-visible positional input names in declaration order."""
@@ -255,23 +234,19 @@ class RuleCall:
             if name in self.inputs or name in self.input_values
         ]
 
-    def compute_provenance_hash(self, rule_hash: str) -> str:
-        """Hash config, execution context, parent lineage, and mixed values."""
-        execution_context: dict[str, Any] = {}
-        if self.shellpath is not None:
-            execution_context["shellpath"] = self.shellpath
-        if self.rule.container_capable:
-            execution_context["container_policy"] = CONTAINER_POLICY
+    def compute_provenance_hash(self) -> str:
+        """Hash the rule name and location, the arguments, and parent lineage.
+
+        Nothing from the rule's implementation enters: a changed template,
+        shell, or container policy is a changed recipe, which reruns the call
+        in this same provenance folder.
+        """
         identity = {
             "domain": PROVENANCE_HASH_DOMAIN,
-            "rule_hash": rule_hash,
-            "config": self.config,
-            "execution_context": execution_context,
-            "parents": self._parent_identity(),
+            "rule": self.rule.__name__,
+            "location": self.rule.location,
+            "arguments": self._positional_arguments(),
         }
-        if self.input_values:
-            identity["input_values"] = dict(self.input_values)
-            identity["input_order"] = self._positional_input_order()
         return hashlib.sha256(canonical_bytes(identity, path="provenance")).hexdigest()
 
     def _constraints(self) -> dict[str, Any]:
@@ -421,6 +396,38 @@ class RuleCall:
             if token is not None:
                 output.invalidation_file.write_text(token)
 
+    def recipe(self) -> dict[str, Any]:
+        """Return what this call runs, as compared with the recipe in `.rip`.
+
+        The unfilled template (or a built-in's recipe identity), the parameter
+        names in declaration order, the shell path, and the container policy.
+        Parameter names catch a reordered signature, which would otherwise keep
+        the same template while swapping what each placeholder receives.
+        Normalized through TOML so it compares equal to what is read back.
+        """
+        record: dict[str, Any] = {
+            "parameters": [name for name, _contract in self.rule._pos_inputs]
+            + list(self.rule._kw_inputs)
+        }
+        if self.command is not None:
+            record["template"] = self.command
+        if self.rule.recipe_identity is not None:
+            record["builtin"] = self.rule.recipe_identity
+        if self.shellpath is not None:
+            record["shellpath"] = self.shellpath
+        if self.rule.container_capable:
+            record["container_policy"] = CONTAINER_POLICY
+        return tomlkit.parse(tomlkit.dumps(record)).unwrap()
+
+    def read_recipe(self) -> dict[str, Any] | None:
+        """Return the recipe recorded by the last successful run, or None."""
+        path = self.metadata_dir / "dependencies.toml"
+        try:
+            recipe = tomlkit.parse(path.read_text()).get("recipe")
+        except Exception:
+            return None
+        return recipe.unwrap() if isinstance(recipe, dict) else None
+
     def read_dependencies(self) -> list[dict] | None:
         """Return recorded parent entries, or None when missing or malformed."""
         path = self.metadata_dir / "dependencies.toml"
@@ -457,10 +464,10 @@ class RuleCall:
             ],
             "identity": {
                 "format": IDENTITY_FORMAT,
-                "rule_hash": self.rule_hash,
+                "location": self.rule.location,
                 "provenance_hash": self.provenance_hash,
             },
-            "recipe": self.rule_identity,
+            "recipe": self.recipe(),
         }
         if null_paths:
             data["config_null_paths"] = null_paths
@@ -493,7 +500,6 @@ class RuleCall:
                     inspect.getsourcefile(self.rule.command.function),
                     self.dag.nodes_dir,
                 ),
-                "python": python_identity(),
                 "template": self.command,
                 "realized": self.resolve(),
             }

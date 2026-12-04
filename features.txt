@@ -62,20 +62,20 @@ necroflow
 │       ├── Docker(image@sha256, platform, run_args) config value
 │       ├── overridable default run args; {uid}/{gid} expanded at launch
 │       ├── read-only input binds at node paths, writable workdir
-│       └── container_policy in provenance of container-capable rules
+│       └── container_policy in the recipe of container-capable rules
 │
 ├── Caching and paths
-│   ├── rebuilds cascade through active descendants by default
-│   ├── --reuse-unchanged / reuse_unchanged=True opts into content-based reuse after rebuilds
+│   ├── rebuilt parents rerun children only when their output bytes change
 │   ├── lineage-addressed node paths
-│   ├── v4 recipe and provenance hashes compiled during rule calls
+│   ├── v5 provenance hash: rule name and location, positional arguments, parent lineage
+│   ├── recipe stored in .rip and compared; a change reruns the call in place
 │   ├── full 64-character provenance path component
 │   ├── filesystem cache as source of truth
 │   ├── framework-owned recipe- and lineage-aware identity
-│   ├── explicit shellpath included in command fingerprints
+│   ├── explicit shellpath included in the recipe
 │   ├── path length validation
 │   ├── destination-filesystem result-path preflight before copying
-│   ├── output content hashes with mtime-gated stored-hash fast path
+│   ├── output content hashes trusted while their stat signature is unchanged
 │   ├── consumed parent content-hash metadata (BLAKE3 default, SHA-256, or custom hasher)
 │   ├── invalidator tokens on Node
 │   └── .rip metadata directories
@@ -125,9 +125,6 @@ necroflow
 │   │   └── --json requested output paths
 │   ├── provenance subcommand
 │   │   └── --json metadata payload
-│   ├── gc subcommand
-│   │   ├── --gc-rules-script declares the preserved Command collection
-│   │   └── undeclared rule names preserved unless --prune-unknown-rules is set
 │   ├── doctor subcommand
 │   │   └── stable NF_* preflight issue codes
 │   ├── explain subcommand
@@ -140,7 +137,6 @@ necroflow
 │   │   ├── -c N / -c all (default: all CPUs)
 │   │   ├── --constraint
 │   │   ├── --keep-going
-│   │   ├── --reuse-unchanged
 │   │   ├── --autoclean
 │   │   ├── --dry-run
 │   │   ├── --preflight (external inputs, {tool:NAME} programs, Docker)
@@ -178,7 +174,6 @@ necroflow
 │   ├── real node outputs under node store
 │   ├── per-job requested-output copies (reflink/clone when available)
 │   ├── manifest.toml with paths, origin node keys, and content hashes
-│   ├── provenance-aware gc with pipeline-collection scripts
 │   ├── execution.toml for requested rule calls, outputs, summed and wall runtime, and hashing time
 │   ├── dependencies.toml with consumed parent hashes
 │   ├── content hash files
@@ -192,7 +187,7 @@ necroflow
 │   ├── console script: necroflow-mcp
 │   ├── --transport stdio (default) or http (--host/--port, streamable-http)
 │   ├── read-only tools: graph, outputs, explain, doctor, provenance
-│   └── run/gc deliberately excluded — execution and deletion stay on the CLI
+│   └── run deliberately excluded — execution stays on the CLI
 │
 ├── Examples and docs
 │   ├── canonical workflow

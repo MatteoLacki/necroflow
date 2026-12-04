@@ -2,6 +2,40 @@
 
 For a compact map of the current software surface, start with `features.txt`.
 
+## Glossary
+
+Use these terms consistently in docs, code comments, and discussion.
+
+| Term | Meaning | Status |
+|---|---|---|
+| provenance folder | `nodes/<rule name>/<provenance_hash>/`: one rule call's outputs plus its `.rip` metadata. `RuleCall.workdir` and the `{workdir}` placeholder are its API names. | current |
+| rule name and location | The rule's name plus where it is defined (`Command.location`): `<module>.<qualname>` of a decorated function, e.g. `pipeline.sort_bam`; `__main__` is replaced by the module name the script's file implies (`config._module_name`); built-ins use `necroflow.text_file:<module>.<Type>` / `necroflow.symlink_file:<module>.<Type>`; private `Command._create` rules have location `""`. The provenance folder path keeps only the rule name. | current |
+| provenance_hash | Names the provenance folder (identity format v5): rule name and location, every argument value the call used by position (positional inputs, then keyword inputs; defaults filled in, so `f(x)` and `f(x, level=6)` share a folder when the default is 6; parameter names excluded), and parents by `provenance_hash` + output position; nothing about the rule's implementation. Changing a default or appending a new optional parameter moves affected calls to new provenance folders; the old folders stay valid for calls that use the old value. | current |
+| recipe | What a call will run, as text (`RuleCall.recipe()`): the unfilled template string (or a built-in's recipe identity), the parameter names in order (names catch a reordered signature, which keeps the same positional provenance and the same template but swaps the bindings), shell path, and container policy (container-capable rules). Stored as `recipe` in `.rip/dependencies.toml` next to the filled-in command; only the unfilled form is compared. A difference makes the call STALE (`recipe_changed`, listing each changed field before/after), reruns it in its existing provenance folder, and is logged as "structure of the call changed". Children wait for the new outputs and rerun only if a content hash changed. Two calls with one provenance folder but different recipes or outputs in one DAG raise at interning. | current |
+| content hash | Tagged hash of an output's bytes, `<hasher>:<hex>` (BLAKE3 by default). | current |
+| consumed_hash | The parent content hash a child recorded in its `dependencies.toml` when it ran. | current |
+| rule_hash | Retired in identity format v5, together with body-AST and Python-version identity. | retired |
+| stat signature | SHA-256 over the sorted `(relative path, kind, size, mtime_ns, ctime_ns, inode)` of an output and, for a directory output, every entry below it except `.rip` (`fs.stat_signature`). Stored in `.rip/{filename}.stat` next to `.rip/{filename}.hash`; the stored content hash is trusted only on an exact signature match, otherwise the output is rehashed. An output changed within its filesystem's timestamp tick of being hashed is hashed again after a ~10 ms wait (fine-grained filesystems) or stored without a signature (whole-second timestamps). | current |
+
+Rule (current, must stay true): **mtime never decides whether anything reruns.**
+Timestamps serve only to avoid rehashing unchanged outputs, and a timestamp
+mismatch can only cause an extra hash, never a reuse.
+
+Current: a rebuilt parent does not rerun its children. Children wait for the
+new outputs and rerun only when a parent's content hash differs from their
+`consumed_hash`, or when their own outputs are missing, forced, or compromised
+(those are decided at planning). The former `--reuse-unchanged` flag is gone;
+`parent_will_run` now only explains a verdict that is still open.
+
+Current: **no `necroflow gc`; `rm` is documented instead** (`docs/cli.md`,
+"Cleaning the node store"). A body edit now reruns in place, so the old `gc`'s
+main case (folders orphaned by a changed `rule_hash`) is gone. The remaining leftovers are either still-valid folders
+for other argument values, which `gc` cannot judge because it never evaluates job
+configs, or folders of renamed/moved rules, visible in `ls nodes/`. Partial deletes are safe
+because a rebuilt parent with identical bytes does not rerun its children.
+`--autoclean` stays. Revisit only if old-argument
+folders pile up (e.g. a "last used" stamp in `.rip` with an age-based prune).
+
 ## Code navigation: use Gortex by default
 
 This repo is indexed by the Gortex MCP server. Load the Gortex tools at session
@@ -70,9 +104,9 @@ Command commands are validated when a `Command` is registered. Placeholders are 
 
 Built-in placeholders:
 
-- `{workdir}` resolves to the rule-call output directory inside the node store, `nodes/{rule}/{provenance_hash}` by default. Use it for tools that need to write side directories or scratch files that should be retained with the cached result. The name `workdir` is reserved and cannot be used as an input or output name.
+- `{workdir}` resolves to the call's provenance folder inside the node store, `nodes/{rule}/{provenance_hash}` by default. Use it for tools that need to write side directories or scratch files that should be retained with the cached result. The name `workdir` is reserved and cannot be used as an input or output name.
 
-`{workdir}` is created before the command subprocess starts. Its contents are kept by default. With `autoclean=True`, intermediate rule-call directories are removed as whole directories once all active children are up to date, so `{workdir}` side files are cleaned together with declared outputs.
+`{workdir}` is created before the command subprocess starts. Its contents are kept by default. With `autoclean=True`, intermediate provenance folders are removed as whole directories once all active children are up to date, so `{workdir}` side files are cleaned together with declared outputs.
 
 ## Command input defaults
 
@@ -91,7 +125,7 @@ lineage. A matching plain value creates no edge and contributes a named canonica
 `input_values` entry plus positional order to provenance. Executable bodies
 receive typed Nodes or unchanged plain values. Mixed variadic element unions remain unsupported.
 
-## Executable commands and fingerprint v4
+## Executable commands and identity v5
 
 `@command` parses a typed declaration with a fixed `outputs(...)` prefix,
 ordinary Python logic, exactly one `shell(template)` registration, and a final
@@ -100,15 +134,14 @@ direct public `Command(...)` construction, `Rule`, and `CommandArgs` are removed
 The body runs during graph construction. Templates use shell-quoted placeholders.
 
 Every canonical rule invocation owns one shared `RuleCall`; co-outputs share
-its 64-hex rule hash, 64-hex provenance hash, and once-per-output-root realized
-command. Paths are `{rule}/{provenance_hash}/{filename}`. Equivalent calls made through
+its 64-hex provenance hash and once-per-output-root realized command. Paths are `{rule}/{provenance_hash}/{filename}`. Equivalent calls made through
 Pipelines sharing a DAG return the same RuleCall and Node objects immediately.
 
-The rule hash covers local recipe structure and declared contracts. The
-provenance hash covers rule hash, effective config, shell, exact parent lineage,
-and any selected mixed plain values. Both
-use framed canonical serialization. Executable command identity uses normalized body
-AST plus Python implementation/version. Fingerprinting is framework-owned.
+The provenance hash covers rule name and location, arguments by position with
+defaults filled in, and parent lineage (provenance hash + output position), using
+framed canonical serialization. The recipe (template, parameter names, shell,
+container policy) is compared at run time instead. Neither body source nor
+Python version is identity. Fingerprinting is framework-owned.
 
 ## Variadic Node inputs
 
@@ -130,7 +163,7 @@ filename-less outputs immediately; output names are not filename fallbacks.
 
 ## RuleCall cache
 
-RuleCall is atomic cache, state, scheduling, execution, report, and cleanup unit. Requesting one co-output activates all declared outputs; only CLI result copying remains Node-selective. Consumer `dependencies.toml` records `consumed_hash` (tagged `<hasher>:<hex>`, BLAKE3 by default) for every parent Node. By default, rebuilding a call reruns every active descendant, even with identical bytes. `--reuse-unchanged` / `reuse_unchanged=True` opts into delayed child classification that preserves valid caches for identical rebuilt bytes. Autoclean handles executed and cached consumers alike. Output hashes use mtime only to invalidate the stored-hash fast path.
+RuleCall is atomic cache, state, scheduling, execution, report, and cleanup unit. Requesting one co-output activates all declared outputs; only CLI result copying remains Node-selective. Consumer `dependencies.toml` records `consumed_hash` (tagged `<hasher>:<hex>`, BLAKE3 by default) for every parent Node. Rebuilding a call does not rerun its descendants by itself: a descendant whose only reason is a rebuilt parent waits for the parent's new bytes and stays cached when they match its `consumed_hash`. Autoclean handles executed and cached consumers alike. A stored output hash is trusted only while the output's stat signature is unchanged; timestamps never decide reruns.
 
 Persistent state that changes outside the DAG does not belong in a node workdir: a workdir is a function of its declared inputs, so any identity change gives a fresh empty one. Such state belongs outside the node store, passed in as a path. A `mutable=True` Command flag existed for this until 2026-09-16 and was removed -- it stopped external byte changes from staling consumers, but could do nothing about the workdir itself being discarded whenever identity moved, which is the failure that actually costs work.
 
@@ -222,7 +255,7 @@ Text-file rules do not run a shell command. The executor calls the built-in mate
 
 `necroflow init DIR` copies the packaged canonical workflow from `src/necroflow/templates/canonical`. Keep that template byte-for-byte aligned with `examples/canonical`, which is the browsable reference copy in the repo. The template demonstrates the CLI-first shape: `pipeline.py`, `job.toml`, optional `job_grid.toml`, `schema.py`, `reap.toml`, and small input fixtures.
 
-The CLI has subcommands while preserving legacy direct runs: `necroflow JOB.toml` and `necroflow --nodes-dir nodes JOB.toml` are coerced to `necroflow run ...`. Introspection commands support agent-friendly JSON: `necroflow graph --json JOB.toml` (or Graphviz DOT text via `--dot`, rendered by piping to `dot -Tsvg`), `necroflow outputs --json JOB.toml`, and `necroflow provenance --json PATH`. `necroflow doctor [--json] JOB.toml` performs preflight checks and emits stable `NF_*` issue codes. `necroflow explain [--json] [--node LABEL] JOB.toml` reports ordered RuleCalls with nested output Nodes. Descendants of calls that would run are also marked to run by default. Only with `--reuse-unchanged` do those descendants remain unknown (`state` and `will_run` null, reason `parent_will_run`) until real parent bytes exist. `explain` never reads whole outputs: a consumer of a parent edited after its hash was stored is `undecided` (reason `parent_hash_unchecked`, descendants `parent_undecided`) until a real run or dry run rehashes the parent and stores its digest.
+The CLI has subcommands while preserving legacy direct runs: `necroflow JOB.toml` and `necroflow --nodes-dir nodes JOB.toml` are coerced to `necroflow run ...`. Introspection commands support agent-friendly JSON: `necroflow graph --json JOB.toml` (or Graphviz DOT text via `--dot`, rendered by piping to `dot -Tsvg`), `necroflow outputs --json JOB.toml`, and `necroflow provenance --json PATH`. `necroflow doctor [--json] JOB.toml` performs preflight checks and emits stable `NF_*` issue codes. `necroflow explain [--json] [--node LABEL] JOB.toml` reports ordered RuleCalls with nested output Nodes. Descendants of calls that would run remain unknown (`state` and `will_run` null, reason `parent_will_run`) until real parent bytes exist, unless their own outputs are missing or they are forced or compromised. `explain` never reads whole outputs: a consumer of a parent edited after its hash was stored is `undecided` (reason `parent_hash_unchecked`, descendants `parent_undecided`) until a real run or dry run rehashes the parent and stores its digest.
 
 Package version is exposed as `necroflow.__version__`; `pyproject.toml` reads it dynamically via setuptools. Packaged data must include `templates/canonical/*` so `necroflow init` works after installation.
 
@@ -266,7 +299,7 @@ here. `SystemExit` from the CLI layer is caught and re-raised as `RuntimeError` 
 letting it propagate would look like an unhandled `BaseException` to the MCP
 runtime and could take the whole server process down over one bad job path.
 
-`run` and `gc -y` are deliberately not exposed: they execute or delete, and an
+`run` is deliberately not exposed: it executes, and an
 MCP tool-call approval shows structured args, not the shell command that's about
 to run — unlike Bash, which shows the real command before approval. Execution and
 deletion stay on the CLI.
@@ -283,8 +316,8 @@ input/config/resource signature. Its original function executes once per user
 call during graph construction. `construction.py` provides a ContextVar-backed
 Construction and public shell; no AST-generated closures remain.
 
-Validate bindings and apply resource overrides before construction. Compute source
-recipe identity and final artifact paths from the fixed schema/input lineage;
+Validate bindings and apply resource overrides before construction. Compute the
+provenance hash and final artifact paths from the fixed schema/input lineage;
 create an unregistered RuleCall. outputs() retrieves precreated typed artifacts.
 shell(template) registers exactly one nonempty template. Validate its Docker prefix,
 placeholders, and the exact returned artifacts before DAG interning. Always reset
@@ -292,9 +325,10 @@ the construction context in finally. Commands inside command bodies are rejected
 composition belongs in workflows. Repeated calls execute bodies again but intern
 canonical artifacts. Failed bodies leave no DAG call or framework-created files.
 
-Source body AST and Python identity define the versioned construction recipe.
-Resource defaults/values and the constructed template are excluded from identity;
-ordinary config remains hashed. Resource branches must preserve semantic results
+The recipe is the template the body builds, compared with the recorded one at
+run time. Resource defaults/values are excluded from the provenance hash, but a
+resource value baked into the template (f-string) is part of the recipe; ordinary
+config remains hashed. Resource branches must preserve semantic results
 and output schema. Resource[int/float/str] values resolve before body execution;
 float requests/caps and memory_bytes are supported. Executable declarations reject
 threads="all"; use a concrete integer. Caps cannot replay construction decisions.
@@ -303,10 +337,10 @@ Templates render once with shell quoting. F-string doubled braces preserve
 placeholders; literal shell braces must be doubled in the resulting template.
 Artifact arguments stay typed; .path is available without implying file existence.
 Inspection also executes bodies: prints go to the Python process, not subprocess
-logs. Source hashing does not discover arbitrary helper/global/environment state.
+logs. Helper, global, and environment state matter only through the built template.
 
-Built-in text/symlink recipes retain private construction and their identities.
-All public user commands use executable declarations and body AST hashing.
+Built-in text/symlink rules keep private construction and are located by their
+output Node type. All public user commands use executable declarations.
 
 ## Typed external-file shorthand
 
@@ -315,4 +349,4 @@ with an explicit owner. The `@symlink_file` decorator is removed. The helper
 compiles `symlink_<TypeName>` through `symlink_file_rule(...)` with config input
 `path` and output `file`; qualified type identity, filename, and path text enter
 normal hashing. Labels and call sites do not. Construction creates no files.
-Migrating a named decorator to this generated rule can change cache addresses.
+Migrating a named decorator to this generated rule can change provenance folders.

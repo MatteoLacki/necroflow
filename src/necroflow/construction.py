@@ -34,7 +34,6 @@ def shell(template: str) -> None:
 class Executable:
     function: Callable
     groups: tuple[tuple[str, ...], ...]
-    tree: str
 
 
 class Construction:
