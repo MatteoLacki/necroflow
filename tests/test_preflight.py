@@ -8,7 +8,7 @@ from necroflow import DAG, Node, Pipeline, command, outputs, shell, symlink, wor
 from necroflow.cli import main
 from necroflow.containers import Docker
 from necroflow.planning import plan_execution
-from necroflow.preflight import check_ready, tools_in
+from necroflow.preflight import check_ready, tagged_tools
 
 
 class Source(Node):
@@ -27,9 +27,9 @@ def tagged(source: Source):
 
 
 @command
-def guessed(source: Source):
+def untagged(source: Source):
     result = outputs(Result)
-    shell("nf-missing-guess {source} > {result}")
+    shell("nf-missing-untagged {source} > {result}")
     return result
 
 
@@ -96,12 +96,9 @@ def test_tool_is_a_reserved_input_name():
             return result
 
 
-def test_tools_in_prefers_tags_and_otherwise_guesses_the_first_word():
-    assert tools_in("{tool:a} x | {tool:b} | {tool:a}") == (("a", "b"), True)
-    assert tools_in("samtools sort {bam} | gzip") == (("samtools",), False)
-    assert tools_in("FOO=1 bwa mem {x}") == (("bwa",), False)
-    assert tools_in("cd {workdir} && make") == ((), False)
-    assert tools_in("{script} --x") == ((), False)
+def test_tagged_tools_lists_each_tag_once_in_order():
+    assert tagged_tools("{tool:a} x | {tool:b} {in} | {tool:a}") == ("a", "b")
+    assert tagged_tools("samtools sort {bam} | gzip") == ()
 
 
 def test_missing_external_input_is_an_error(tmp_path):
@@ -123,23 +120,23 @@ def test_present_external_input_passes(tmp_path):
     assert check_ready(plan, which=_found_except()) == []
 
 
-def test_tagged_tool_is_an_error_and_a_guess_is_a_warning(tmp_path):
+def test_missing_tagged_tool_is_an_error_and_untagged_ones_are_not_checked(
+    tmp_path,
+):
     source = tmp_path / "in.txt"
     source.write_text("x")
 
     def build(P):
         src = symlink(Source, source)
         P.a = tagged(src)
-        P.b = guessed(src)
+        P.b = untagged(src)
 
     _dag, plan = _plan(tmp_path, build)
     findings = check_ready(
-        plan, which=_found_except("nf-missing-tool", "nf-missing-guess")
+        plan, which=_found_except("nf-missing-tool", "nf-missing-untagged")
     )
-    assert _codes(findings) == [
-        ("NF_EXECUTABLE_NOT_FOUND", "error"),
-        ("NF_EXECUTABLE_NOT_FOUND", "warning"),
-    ]
+    assert _codes(findings) == [("NF_EXECUTABLE_NOT_FOUND", "error")]
+    assert "nf-missing-tool" in findings[0]["message"]
 
 
 def test_each_program_is_checked_once_across_a_loop(tmp_path):

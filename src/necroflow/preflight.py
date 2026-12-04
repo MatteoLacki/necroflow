@@ -1,16 +1,14 @@
 """Readiness checks for ``necroflow run --preflight``.
 
 Preflight looks only at calls that would run and checks what they need from
-outside the node store: external files linked by ``symlink(...)``, the
-programs their commands start, and Docker. It runs no commands and writes
-nothing.
+outside the node store: external files linked by ``symlink(...)``, programs
+tagged ``{tool:NAME}`` in their commands, and Docker. Untagged programs are
+not checked. It runs no commands and writes nothing.
 """
 
 from __future__ import annotations
 
 import os
-import re
-import shlex
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -21,85 +19,16 @@ from necroflow.containers import split_prefix
 from necroflow.planning import ExecutionPlan, Verdict
 from necroflow.rule_call import RuleCall
 
-_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*", re.DOTALL)
 
-# Words a shell handles itself; a command starting with one of these says
-# nothing about which program must be installed.
-_SHELL_WORDS = frozenset(
-    {
-        "!",
-        ".",
-        ":",
-        "[",
-        "[[",
-        "alias",
-        "case",
-        "cd",
-        "command",
-        "declare",
-        "echo",
-        "eval",
-        "exec",
-        "exit",
-        "export",
-        "false",
-        "for",
-        "function",
-        "if",
-        "printf",
-        "pwd",
-        "read",
-        "return",
-        "set",
-        "shift",
-        "source",
-        "test",
-        "time",
-        "trap",
-        "true",
-        "type",
-        "ulimit",
-        "umask",
-        "unset",
-        "until",
-        "wait",
-        "while",
-    }
-)
-
-
-def tools_in(template: str) -> tuple[tuple[str, ...], bool]:
-    """Return the programs a command template needs, and whether they were tagged.
-
-    ``{tool:NAME}`` tags win. Without tags, guess the first word of the
-    command; the guess is ``False``-flagged because pipes, wrappers, and
-    shell syntax can fool it.
-    """
-    tagged = tuple(
+def tagged_tools(template: str) -> tuple[str, ...]:
+    """Return the programs tagged ``{tool:NAME}`` in a command template, in order."""
+    return tuple(
         dict.fromkeys(
             spec
             for _literal, field, spec, _conversion in Formatter().parse(template)
             if field == "tool" and spec
         )
     )
-    if tagged:
-        return tagged, True
-    guess = _first_word(template)
-    return ((guess,) if guess else ()), False
-
-
-def _first_word(template: str) -> str | None:
-    try:
-        words = shlex.split(template)
-    except ValueError:
-        return None
-    for word in words:
-        if _ASSIGNMENT.fullmatch(word):
-            continue  # VAR=value prefix
-        if word in _SHELL_WORDS or word.startswith(("{", "(", "$", "<", ">")):
-            return None
-        return word
-    return None
 
 
 def _program_found(program: str, which: Callable[[str], str | None]) -> bool:
@@ -128,6 +57,10 @@ def _finding(code: str, severity: str, message: str) -> dict:
     return {"code": code, "severity": severity, "message": message}
 
 
+def _used_by(rules: set[str]) -> str:
+    return f"used by {', '.join(sorted(rules))}"
+
+
 def check_ready(
     plan: ExecutionPlan,
     *,
@@ -139,10 +72,9 @@ def check_ready(
     Each distinct template is parsed once and each distinct program, path,
     and Docker image is checked once, so loops over many samples stay cheap.
     """
-    template_tools: dict[str, tuple[tuple[str, ...], bool]] = {}
+    template_tools: dict[str, tuple[str, ...]] = {}
     program_found: dict[str, bool] = {}
-    # program -> (tagged by the user?, rule names using it)
-    missing_programs: dict[str, tuple[bool, set[str]]] = {}
+    missing_programs: dict[str, set[str]] = {}
     missing_paths: dict[str, set[str]] = {}
     images: dict[str, set[str]] = {}
 
@@ -159,61 +91,52 @@ def check_ready(
             continue
         container_input, body = split_prefix(call.command, call.rule.docker_inputs)
         if container_input is not None:
-            images.setdefault(call.config[container_input]["image"], set()).add(
-                rule_name
-            )
+            image = call.config[container_input]["image"]
+            images.setdefault(image, set()).add(rule_name)
             continue  # its programs live in the image
         if body not in template_tools:
-            template_tools[body] = tools_in(body)
-        programs, tagged = template_tools[body]
-        for program in programs:
+            template_tools[body] = tagged_tools(body)
+        for program in template_tools[body]:
             if program not in program_found:
                 program_found[program] = _program_found(program, which)
             if not program_found[program]:
-                was_tagged, rules = missing_programs.setdefault(
-                    program, (tagged, set())
-                )
-                missing_programs[program] = (was_tagged or tagged, rules | {rule_name})
+                missing_programs.setdefault(program, set()).add(rule_name)
 
     findings = [
         _finding(
             "NF_EXTERNAL_INPUT_MISSING",
             "error",
             f"external input {path!r} does not exist or is not readable "
-            f"(used by {', '.join(sorted(rules))})",
+            f"({_used_by(rules)})",
         )
         for path, rules in missing_paths.items()
     ]
-    for program, (tagged, rules) in missing_programs.items():
-        how = "tagged with {tool:...}" if tagged else "guessed from the first word"
+    findings += [
+        _finding(
+            "NF_EXECUTABLE_NOT_FOUND",
+            "error",
+            f"program {program!r} not found ({_used_by(rules)})",
+        )
+        for program, rules in missing_programs.items()
+    ]
+    if images and which("docker") is None:
+        docker_rules = set().union(*images.values())
         findings.append(
             _finding(
-                "NF_EXECUTABLE_NOT_FOUND",
-                "error" if tagged else "warning",
-                f"program {program!r} not found ({how}; used by "
-                f"{', '.join(sorted(rules))})",
+                "NF_DOCKER_UNAVAILABLE",
+                "error",
+                f"docker is not on PATH ({_used_by(docker_rules)})",
             )
         )
-    if images:
-        if which("docker") is None:
-            findings.append(
-                _finding(
-                    "NF_DOCKER_UNAVAILABLE",
-                    "error",
-                    "docker is not on PATH but "
-                    f"{', '.join(sorted(set().union(*images.values())))} run in Docker",
-                )
+    elif images:
+        findings += [
+            _finding(
+                "NF_DOCKER_IMAGE_NOT_LOCAL",
+                "warning",
+                f"Docker image {image!r} is not available locally; docker run "
+                f"will try to pull it ({_used_by(rules)})",
             )
-        else:
-            for image, rules in images.items():
-                if not docker_image_local(image):
-                    findings.append(
-                        _finding(
-                            "NF_DOCKER_IMAGE_NOT_LOCAL",
-                            "warning",
-                            f"Docker image {image!r} is not available locally; "
-                            f"docker run will try to pull it "
-                            f"(used by {', '.join(sorted(rules))})",
-                        )
-                    )
+            for image, rules in images.items()
+            if not docker_image_local(image)
+        ]
     return findings

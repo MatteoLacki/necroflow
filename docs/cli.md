@@ -76,14 +76,13 @@ calls are skipped.
 |---|---|---|
 | A `symlink(...)` input exists and is readable | `NF_EXTERNAL_INPUT_MISSING` | error |
 | A program tagged `{tool:NAME}` is on `PATH` (or, with a `/`, is an executable file) | `NF_EXECUTABLE_NOT_FOUND` | error |
-| Without tags, the first word of the command is on `PATH` | `NF_EXECUTABLE_NOT_FOUND` | warning |
 | `docker` is on `PATH`, for calls that run in Docker | `NF_DOCKER_UNAVAILABLE` | error |
 | The Docker image is available locally | `NF_DOCKER_IMAGE_NOT_LOCAL` | warning |
 
-The first-word guess is a fallback: pipes, wrappers such as `time` or `env`,
-and shell syntax can fool it, so tag programs with `{tool:NAME}` when it
-matters (see [Rules](rules.md#declaring-programs-with-toolname)). Calls in
-Docker skip the program check, because their programs live in the image.
+Only programs tagged with `{tool:NAME}` are checked (see
+[Rules](rules.md#declaring-programs-with-toolname)); preflight does not try
+to parse shell commands. Calls in Docker skip the program check, because
+their programs live in the image.
 Each distinct command template, program, and image is checked once per
 invocation, so a loop over many samples costs one lookup per program.
 Errors make the command exit with status 1.

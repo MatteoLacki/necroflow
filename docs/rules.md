@@ -300,9 +300,8 @@ def sort_bam(bam: Bam):
 
 Tag every program in a pipe to have each one checked:
 `"{tool:samtools} view {bam} | {tool:gzip} > {out}"`. A name containing `/`
-is checked as an executable file. Tags are optional; without them, preflight
-guesses the first word of the command and reports a missing one only as a
-warning. Only the template a call actually registered is checked, so a
+is checked as an executable file. Tags are optional: untagged programs are
+simply not checked. Only the template a call actually registered is checked, so a
 program in an `if` branch that did not run is not required.
 
 ## Building commands in Python
