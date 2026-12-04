@@ -131,7 +131,7 @@ existing explicitly declared constraints as well as Resource parameters.
 ## Reserved names
 
 `threads: Resource[int]` is a resource declaration and is allowed.
-An ordinary input or output name may not collide with the built-in placeholders `workdir` and `constraint`, with a constraint the rule
+An ordinary input or output name may not collide with the built-in placeholders `workdir`, `constraint`, and `tool`, with a constraint the rule
 declares, or with the implicit `threads` default every rule carries even without
 an explicit resource declaration. `@command` raises `ValueError` at declaration time, not
 at call time, naming the colliding names. `{constraint:name}` is an explicit,
@@ -283,6 +283,27 @@ for `sep=`. Reject empty inputs in the declaration if the tool requires files.
 A path containing the separator is ambiguous to the tool's list parser; shell
 quoting preserves argument boundaries but cannot escape its internal format.
 In f-strings, double the outer braces: `f"analyse {options} {{files:flag=-f}}"`.
+
+## Declaring programs with `{tool:NAME}`
+
+Write `{tool:NAME}` where a command starts a program. It renders as the
+plain program name and also tells `run --preflight` to check that the
+program is installed:
+
+```python
+@command
+def sort_bam(bam: Bam):
+    sorted_bam = outputs(SortedBam)
+    shell("{tool:samtools} sort {bam} -o {sorted_bam}")   # runs: samtools sort ...
+    return sorted_bam
+```
+
+Tag every program in a pipe to have each one checked:
+`"{tool:samtools} view {bam} | {tool:gzip} > {out}"`. A name containing `/`
+is checked as an executable file. Tags are optional; without them, preflight
+guesses the first word of the command and reports a missing one only as a
+warning. Only the template a call actually registered is checked, so a
+program in an `if` branch that did not run is not required.
 
 ## Building commands in Python
 

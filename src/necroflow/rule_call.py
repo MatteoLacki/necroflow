@@ -133,8 +133,22 @@ class _ConstraintFormatter:
             raise KeyError(f"unknown constraint placeholder: {name}") from exc
 
 
+class _ToolFormatter:
+    """Render ``{tool:NAME}`` as the shell-quoted program name.
+
+    The tag also declares the program for ``run --preflight``.
+    """
+
+    def __format__(self, program: str) -> str:
+        if not program:
+            raise ValueError(
+                "tool placeholder requires a program, e.g. {tool:samtools}"
+            )
+        return shlex.quote(program)
+
+
 def _quote_command_substitution(value: Any) -> Any:
-    if isinstance(value, _ConstraintFormatter):
+    if isinstance(value, (_ConstraintFormatter, _ToolFormatter)):
         return value
     if isinstance(value, _ShellArguments):
         return value
@@ -542,6 +556,7 @@ class RuleCall:
         for name, value in command_constraints.items():
             substitutions.setdefault(name, value)
         substitutions["constraint"] = _ConstraintFormatter(command_constraints)
+        substitutions["tool"] = _ToolFormatter()
         for output_name, output in self.output_nodes.items():
             substitutions[output_name] = output.path
         substitutions["workdir"] = self.workdir

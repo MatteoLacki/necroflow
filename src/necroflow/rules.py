@@ -35,7 +35,7 @@ from necroflow.construction import (
     current_build,
 )
 
-BUILTIN_COMMAND_PLACEHOLDERS = {"workdir", "constraint"}
+BUILTIN_COMMAND_PLACEHOLDERS = {"workdir", "constraint", "tool"}
 
 if TYPE_CHECKING:
     from necroflow.pipeline import Pipeline
@@ -601,6 +601,13 @@ class Command(Generic[_Params, _ReturnT]):
                 else:
                     placeholders.add(field_name)
                 continue
+            if field_name == "tool":
+                if not format_spec:
+                    raise ValueError(
+                        f"Command {name!r}: tool placeholder requires a program, "
+                        "e.g. {tool:samtools}"
+                    )
+                continue
             contract = (
                 _node_input_contract(name, field_name, inputs.specs[field_name])
                 if field_name in inputs.specs
@@ -1039,7 +1046,7 @@ def _make_symlink_file_rule(
     if not _is_nodetype(output):
         raise TypeError(f"symlink_file output must be a Node, got {output!r}")
     oname = output_name or _pascal_to_snake(output.__name__)
-    return Command._create(
+    rule = Command._create(
         name=name,
         inputs=Inputs(**{path_arg: str}),
         outputs=Outputs(**{oname: output}),
@@ -1047,6 +1054,9 @@ def _make_symlink_file_rule(
         info=info or f"Symlink an external file into {output.__name__}.",
         signature=signature,
     )
+    # Lets `run --preflight` find the external path this rule links to.
+    rule.external_path_arg = path_arg
+    return rule
 
 
 def symlink_file_rule(

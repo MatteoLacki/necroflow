@@ -60,6 +60,7 @@ from necroflow.hashers import (
     tagged_hash,
 )
 from necroflow.planning import plan_execution
+from necroflow.preflight import check_ready
 from necroflow.rule_call import ancestor_call_keys, provenance_config
 from necroflow.rules import default_thread_cap
 from necroflow.gc import collect
@@ -711,6 +712,9 @@ def _run(args) -> None:
         args, nodes_dir=nodes_dir
     )
     _preflight_result_paths(results_dir, combos)
+    if args.preflight:
+        _run_preflight(args, dag, forced_stale_call_keys)
+        return
     # One wrapper for planning, output, and manifest hashes, so its total is
     # the invocation's hashing time.
     hasher = TimedHasher(_load_hasher(args.hasher))
@@ -760,6 +764,28 @@ def _run(args) -> None:
         on_complete=None if args.dry_run else materialize,
         reuse_unchanged=args.reuse_unchanged,
     )
+
+
+def _run_preflight(args, dag, forced_stale_call_keys) -> None:
+    """Report what calls that would run still need, then exit without running."""
+    thread_cap = _parse_resource_caps(args)["threads"]
+    dag.bind_thread_cap(thread_cap)
+    # Like explain: no lock, no writes, never reads whole outputs.
+    plan = plan_execution(
+        dag,
+        forced_stale_call_keys=forced_stale_call_keys,
+        hasher=_load_hasher(args.hasher),
+        hash_threads=thread_cap,
+        hash_untrusted_parents=False,
+        reuse_unchanged=args.reuse_unchanged,
+    )
+    findings = check_ready(plan)
+    for finding in findings:
+        print(f"{finding['severity']}: {finding['code']}: {finding['message']}")
+    if not findings:
+        print("preflight: ok")
+    if any(finding["severity"] == "error" for finding in findings):
+        raise SystemExit(1)
 
 
 def _gc(args) -> None:
@@ -1203,6 +1229,12 @@ def _add_run_options(parser) -> None:
         action="store_true",
         dest="dry_run",
         help="Show what would run without executing anything.",
+    )
+    parser.add_argument(
+        "--preflight",
+        action="store_true",
+        help="Check that calls which would run have their external inputs, "
+        "programs, and Docker available, then exit without running anything.",
     )
     parser.add_argument(
         "--invalidate",

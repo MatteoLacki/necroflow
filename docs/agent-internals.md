@@ -159,6 +159,7 @@ src/necroflow/
                        OutputHashes (stored-hash fast path per invocation)
   dag.py             — canonical registry, required-call closure, thread-cap binding, run()
   planning.py        — ExecutionPlan, Verdict, one-pass lazy consumed-hash classification
+  preflight.py       — run --preflight readiness checks: external inputs, {tool:NAME} programs, Docker
   pipeline.py        — Pipeline (prefixed views, labels, finish)
   workflow.py        — synchronous @workflow decorator and scoped rule ownership
   tgf.py             — TGF and Graphviz DOT text rendering, Node labels, per-call ancestor graph

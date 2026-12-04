@@ -143,6 +143,7 @@ necroflow
 │   │   ├── --reuse-unchanged
 │   │   ├── --autoclean
 │   │   ├── --dry-run
+│   │   ├── --preflight (external inputs, {tool:NAME} programs, Docker)
 │   │   ├── --hasher blake3|sha256|path.py:class
 │   │   ├── --reporter path.py:function
 │   │   └── --shellpath

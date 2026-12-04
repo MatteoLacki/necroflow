@@ -94,7 +94,8 @@ passed its deterministic preflight checks. It does not guarantee:
 - that sufficient resources will remain available during execution; or
 - that outputs are currently cached or stale.
 
-Use [`necroflow explain`](cli.md) to inspect cache state and why individual Nodes would or would not run. Use a dry run when command
+Use [`necroflow --preflight`](cli.md#preflight) to check that external inputs, programs, and Docker are
+available for the calls that would run. Use [`necroflow explain`](cli.md) to inspect cache state and why individual Nodes would or would not run. Use a dry run when command
 realization and scheduling order are the relevant questions.
 
 [Previous: Development](development.md) | [README](../README.md) | [Next: README](../README.md)

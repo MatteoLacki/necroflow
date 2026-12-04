@@ -16,7 +16,7 @@ requested with their full paths, for example `samples/A/counts`.
 
 ```bash
 necroflow [--nodes-dir nodes] [--results-dir results] [-c N|all] \
-          [--constraint KEY=VALUE ...] [--keep-going] [--autoclean] [--dry-run] \
+          [--constraint KEY=VALUE ...] [--keep-going] [--autoclean] [--dry-run] [--preflight] \
           [--invalidate LABEL ...] [--reap NAME ...] [--reap-file PATH] \
           [--validation PATH.py:FUNCTION ...] [--scheduler NAME|PATH.py:FUNCTION] [--shellpath PATH] \
           [--hasher NAME|PATH.py:CLASS] [--reporter PATH.py:FUNCTION] \
@@ -35,6 +35,7 @@ necroflow [--nodes-dir nodes] [--results-dir results] [-c N|all] \
 | `--reuse-unchanged` | Allow cached consumers to survive a parent rebuild when output bytes match. By default, rebuilding a call reruns all active descendants. Also supported by `explain` and dry runs. |
 | `--autoclean` | Delete orphan outputs and intermediate rule-call directories, including `{workdir}` side files. |
 | `--dry-run` / `-n` | Show what would run without executing. |
+| `--preflight` | Check that the calls which would run have what they need from outside (external input files, programs, Docker), then exit without running anything. See [Preflight](#preflight). |
 | `--invalidate LABEL` | Force an already-requested pipeline label to rerun. Repeatable. |
 | `--reap NAME` | Force labels listed under `NAME` in `reap.toml` to rerun. Repeatable. |
 | `--reap-file PATH` | TOML file for named invalidation sets (default: `reap.toml`). |
@@ -64,6 +65,28 @@ necroflow outputs --shellpath /bin/bash job.toml
 ```
 
 Explicit shell paths affect node hashes for string commands, so `outputs --shellpath PATH` reports the same paths that `run --shellpath PATH` will produce.
+
+## Preflight
+
+`necroflow --preflight job.toml` builds the job and plans it like `explain`
+(no lock, nothing written), then checks only the calls that would run. Cached
+calls are skipped.
+
+| Check | Finding | Level |
+|---|---|---|
+| A `symlink(...)` input exists and is readable | `NF_EXTERNAL_INPUT_MISSING` | error |
+| A program tagged `{tool:NAME}` is on `PATH` (or, with a `/`, is an executable file) | `NF_EXECUTABLE_NOT_FOUND` | error |
+| Without tags, the first word of the command is on `PATH` | `NF_EXECUTABLE_NOT_FOUND` | warning |
+| `docker` is on `PATH`, for calls that run in Docker | `NF_DOCKER_UNAVAILABLE` | error |
+| The Docker image is available locally | `NF_DOCKER_IMAGE_NOT_LOCAL` | warning |
+
+The first-word guess is a fallback: pipes, wrappers such as `time` or `env`,
+and shell syntax can fool it, so tag programs with `{tool:NAME}` when it
+matters (see [Rules](rules.md#declaring-programs-with-toolname)). Calls in
+Docker skip the program check, because their programs live in the image.
+Each distinct command template, program, and image is checked once per
+invocation, so a loop over many samples costs one lookup per program.
+Errors make the command exit with status 1.
 
 ## Custom execution reports
 
