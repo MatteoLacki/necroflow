@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import time
 from pathlib import Path
 
 import tomlkit
@@ -15,6 +16,7 @@ from necroflow import (
     Verdict,
     run,
 )
+from necroflow import hashers
 from necroflow.hashers import load_hasher
 from necroflow.planning import plan_execution
 from necroflow.rules import Command
@@ -319,6 +321,8 @@ def test_edited_parent_is_hashed_once_then_trusted_again(tmp_path):
     """
     run(_pipeline(tmp_path).dag)
     _edit_source(_pipeline(tmp_path), "external")
+    # An edit within one timestamp tick is deliberately hashed twice; wait it out.
+    time.sleep(2 * hashers._FINE_TICK_NS / 1e9)
 
     noticing = _CountingHasher()
     run(_pipeline(tmp_path).dag, hasher=noticing)

@@ -90,11 +90,18 @@ class Blake3Hasher:
         import blake3
 
         digest = blake3.blake3(max_threads=max(1, threads))
-        buffer = bytearray(_PARALLEL_CHUNK_SIZE)
+        buffer = bytearray()
         view = memoryview(buffer)
         for relative, file in _output_files(path):
             if relative:
                 digest.update(relative.encode())
+            # Grown to the largest file seen, up to one chunk: zeroing a full
+            # chunk for every small output dominated hashing small files.
+            needed = min(_PARALLEL_CHUNK_SIZE, max(1, file.stat().st_size))
+            if len(buffer) < needed:
+                view.release()
+                buffer = bytearray(needed)
+                view = memoryview(buffer)
             # Chunked reads, not mmap: a mapped file's pages count towards
             # this process's memory as they are read, which for a 140 GB
             # output column exhausts RAM.

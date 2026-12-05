@@ -47,6 +47,13 @@ writer, assuming loss of config comments and formatting is acceptable.
 Preserving those as well would be substantially more work. These are planning
 estimates, not results from an implemented migration.
 
+Update (2026-12-05), after a measured performance issue: machine-written files
+are read with the standard library's `tomllib`, which was 27x faster than
+`tomlkit.parse` on a 1.2 KB `dependencies.toml`. This covers `.rip/dependencies.toml`
+(recipe, parents, provenance), the recipe's TOML normalization and
+`manifest.toml`. tomlkit still writes every file and still reads job TOMLs,
+grids and `config_set` targets.
+
 Keeping one dependency with no transitive runtime dependencies is preferable to
 owning TOML serialization edge cases and compatibility work without a concrete
 benefit.

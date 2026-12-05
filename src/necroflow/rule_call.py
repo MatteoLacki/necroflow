@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import copy
+import datetime
 import hashlib
 import inspect
 import os
 import shlex
 import shutil
+import tomllib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -71,6 +74,33 @@ def _encode_config(config: Mapping) -> tuple[dict, list[list[str | int]]]:
         return value
 
     return encode(config, []), null_paths
+
+
+_PLAIN_TOML_SCALARS = (
+    str,
+    bool,
+    int,
+    float,
+    datetime.datetime,
+    datetime.date,
+    datetime.time,
+)
+
+
+def _plainly_toml(value: Any) -> bool:
+    """Whether `value` holds only types any TOML writer serializes.
+
+    Conservative: False sends the value to the real writer, which decides.
+    """
+    if isinstance(value, _PLAIN_TOML_SCALARS):
+        return True
+    if isinstance(value, list):
+        return all(_plainly_toml(item) for item in value)
+    if isinstance(value, dict):
+        return all(
+            isinstance(key, str) and _plainly_toml(item) for key, item in value.items()
+        )
+    return False
 
 
 def _lineage(node: Node) -> dict[str, Any]:
@@ -180,6 +210,8 @@ class RuleCall:
     # (selected Docker input or None, command body), cached after first use.
     _realized: tuple[str | None, str] | None = None
     _thread_cap: int | None = None
+    # Fixed once constructed; normalizing it through TOML is not cheap.
+    _recipe: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if self.resource_requests is None:
@@ -366,9 +398,16 @@ class RuleCall:
         return config
 
     def validate_dependencies(self) -> None:
-        """Reject unserializable provenance before executing or clearing outputs."""
+        """Reject unserializable provenance before executing or clearing outputs.
+
+        A record of plain types needs no trial serialization; anything else is
+        dumped once here, so an error surfaces before outputs are cleared.
+        """
+        record = self._dependency_record([""] * len(self.parents))
+        if _plainly_toml(record):
+            return
         try:
-            tomlkit.dumps(self._dependency_record([""] * len(self.parents)))
+            tomlkit.dumps(record)
         except Exception as exc:
             raise ValueError(
                 f"Cannot serialize provenance for {self.relative_path}: {exc}"
@@ -409,7 +448,13 @@ class RuleCall:
         with `{bam.path}`, are recorded as `<nodes>/...`, so moving `nodes/`
         does not look like a changed recipe.
         Normalized through TOML so it compares equal to what is read back.
+        Computed once: template, rule and shell are fixed at construction.
         """
+        if self._recipe is None:
+            self._recipe = self._build_recipe()
+        return copy.deepcopy(self._recipe)
+
+    def _build_recipe(self) -> dict[str, Any]:
         record: dict[str, Any] = {
             "parameters": [name for name, _contract in self.rule._pos_inputs]
             + list(self.rule._kw_inputs)
@@ -426,20 +471,20 @@ class RuleCall:
             record["shellpath"] = self.shellpath
         if self.rule.container_capable:
             record["container_policy"] = CONTAINER_POLICY
-        return tomlkit.parse(tomlkit.dumps(record)).unwrap()
+        return tomllib.loads(tomlkit.dumps(record))
 
     def read_recipe(self) -> dict[str, Any] | None:
         """Return the recipe recorded by the last successful run, or None."""
         try:
-            recipe = tomlkit.parse(self.dependencies_file.read_text()).get("recipe")
+            recipe = tomllib.loads(self.dependencies_file.read_text()).get("recipe")
         except Exception:
             return None
-        return recipe.unwrap() if isinstance(recipe, dict) else None
+        return recipe if isinstance(recipe, dict) else None
 
     def read_dependencies(self) -> list[dict] | None:
         """Return recorded parent entries, or None when missing or malformed."""
         try:
-            parents = tomlkit.parse(self.dependencies_file.read_text()).get("parents")
+            parents = tomllib.loads(self.dependencies_file.read_text()).get("parents")
         except Exception:
             return None
         if not isinstance(parents, list) or not all(

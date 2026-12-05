@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Callable, TypeAlias
 
 import tomlkit
+import tomllib
 
 from necroflow import (
     DAG,
@@ -478,7 +479,7 @@ def _provenance_payload(path: Path) -> dict:
     rip = path.parent / ".rip" / "dependencies.toml"
     if not rip.exists():
         raise SystemExit(f"error: provenance metadata not found: {rip}")
-    doc = tomlkit.parse(rip.read_text(encoding="utf-8"))
+    doc = tomllib.loads(rip.read_text(encoding="utf-8"))
     identity = doc.get("identity", {})
     return {
         "path": str(path),
@@ -1000,7 +1001,7 @@ def _owned_result_paths(combo_dir: Path) -> set[Path]:
     if not manifest.exists():
         return set()
     try:
-        doc = tomlkit.parse(manifest.read_text(encoding="utf-8"))
+        doc = tomllib.loads(manifest.read_text(encoding="utf-8"))
         values = doc.get("outputs", {}).values()
         relative_paths = [
             value.get("path") if isinstance(value, dict) else value for value in values
