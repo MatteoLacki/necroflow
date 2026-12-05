@@ -34,10 +34,17 @@ def order(text: Text):
     return result
 
 
-def _pipeline(tmp_path):
+@nf.command
+def order_by_path(text: Text):
+    result = nf.outputs(Ordered)
+    nf.shell(f"cat {text.path} > {result.path}")
+    return result
+
+
+def _pipeline(tmp_path, rule=order):
     P = Pipeline(DAG(tmp_path))
     P.text = make_text(P, value="abc")
-    P.result = order(P, P.text)
+    P.result = rule(P, P.text)
     P.finish()
     P.dag.require(P.sinks())
     return P
@@ -82,3 +89,19 @@ def test_changed_template_reruns_the_call_in_place(tmp_path, monkeypatch, caplog
     assert "structure of the call changed" in caplog.text
     assert second.result.path.read_text().strip() == "cba"
     assert plan_execution(_pipeline(tmp_path).dag).verdicts[key] is Verdict.UP_TO_DATE
+
+
+def test_moving_the_node_store_keeps_baked_in_paths_up_to_date(tmp_path):
+    """An f-string `{text.path}` bakes in the node store, recorded as `<nodes>`."""
+    first = _pipeline(tmp_path / "before", order_by_path)
+    run(first.dag)
+    recorded = first.result.rule_call.read_recipe()["template"]
+    assert recorded.startswith("cat <nodes>/make_text/")
+    assert str(tmp_path) not in recorded
+
+    (tmp_path / "before").rename(tmp_path / "after")
+    moved = _pipeline(tmp_path / "after", order_by_path)
+    plan = plan_execution(moved.dag)
+
+    assert str(tmp_path / "after") in moved.result.rule_call.command
+    assert set(plan.verdicts.values()) == {Verdict.UP_TO_DATE}

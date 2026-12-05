@@ -30,6 +30,9 @@ if TYPE_CHECKING:
 # including a "running" left by a crash, compromises the call.
 STORED_STATES = ("running", "up_to_date", "failed", "interrupted")
 
+# Stands in for the node-store root in a recorded recipe's template.
+NODES_TOKEN = "<nodes>"
+
 
 def ancestor_call_keys(calls: Iterable[RuleCall]) -> set[Path]:
     """Return the keys of `calls` and of every call they transitively consume."""
@@ -403,13 +406,20 @@ class RuleCall:
         names in declaration order, the shell path, and the container policy.
         Parameter names catch a reordered signature, which would otherwise keep
         the same template while swapping what each placeholder receives.
+        Absolute paths under the node store, baked in by e.g. an f-string
+        with `{bam.path}`, are recorded as `<nodes>/...`, so moving `nodes/`
+        does not look like a changed recipe.
         Normalized through TOML so it compares equal to what is read back.
         """
         record: dict[str, Any] = {
             "parameters": [name for name, _contract in self.rule._pos_inputs]
             + list(self.rule._kw_inputs)
         }
-        if self.command is not None:
+        if isinstance(self.command, str):
+            record["template"] = self.command.replace(
+                str(self.dag.nodes_dir) + os.sep, NODES_TOKEN + "/"
+            )
+        elif self.command is not None:
             record["template"] = self.command
         if self.rule.recipe_identity is not None:
             record["builtin"] = self.rule.recipe_identity

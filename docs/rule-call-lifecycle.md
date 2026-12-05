@@ -852,6 +852,11 @@ f-string, is part of the recipe. Prefer placeholders such as `{threads}` for
 resource values: an f-string thread count would make a changed resource request
 look like a changed recipe and rerun the call.
 
+Absolute paths under the node store are the exception. An f-string with
+`{bam.path}` bakes in where `nodes/` lives, so the recipe records that prefix as
+`<nodes>/`. Moving or renaming the node store therefore reruns nothing. The
+command that actually runs keeps its real paths.
+
 Ordinary config is hashed as usual, through the provenance hash. Resource
 requests are not hashed at all. A body may therefore branch on a resource value,
 for example to pass a thread count to the tool, but the branch must not change

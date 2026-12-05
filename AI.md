@@ -328,7 +328,8 @@ canonical artifacts. Failed bodies leave no DAG call or framework-created files.
 The recipe is the template the body builds, compared with the recorded one at
 run time. Resource defaults/values are excluded from the provenance hash, but a
 resource value baked into the template (f-string) is part of the recipe; ordinary
-config remains hashed. Resource branches must preserve semantic results
+config remains hashed. Baked-in absolute node-store paths are recorded in the
+recipe as `<nodes>/...` (`NODES_TOKEN`), so moving `nodes/` reruns nothing. Resource branches must preserve semantic results
 and output schema. Resource[int/float/str] values resolve before body execution;
 float requests/caps and memory_bytes are supported. Executable declarations reject
 threads="all"; use a concrete integer. Caps cannot replay construction decisions.

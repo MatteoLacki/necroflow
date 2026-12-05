@@ -251,6 +251,8 @@ Resource annotations, defaults, call overrides, and resource-file contents are
 excluded from the provenance hash. Ordinary scalar settings still participate.
 An executable declaration's recipe is the template its body builds, so a
 resource value written into the template (say with an f-string) becomes part of
-the recipe; use placeholders such as `{threads}` instead.
+the recipe; use placeholders such as `{threads}` instead. Absolute node-store
+paths baked in the same way (`{bam.path}`) are recorded as `<nodes>/...`, so
+moving `nodes/` does not change the recipe.
 Executed resource quantities are recorded separately as `resources` in
 `dependencies.toml`. Cache reuse never rewrites historical execution resources.
