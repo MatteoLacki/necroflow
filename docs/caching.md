@@ -99,6 +99,98 @@ Host-only recipes carry no policy. `dependencies.toml` records the selected
 input as `execution.container_input`; the Docker settings appear under `config`.
 Removing a local Docker image invalidates nothing.
 
+### Worked example: cached or not?
+
+A two-call pipeline, and what every kind of change does to it. Each row below
+is checked by a test in `tests/test_cache_scenarios.py`.
+
+```python
+@nf.command
+def make_text(word: str):
+    text = nf.outputs(Text)                 # text.txt
+    nf.shell("echo {word} > {text}")
+    return text
+
+@nf.command
+def upper(text: Text):
+    up = nf.outputs(Upper)                  # upper.txt
+    nf.shell("tr a-z A-Z < {text} > {up}")
+    return up
+
+P.text = make_text(P, word="hello")         # call A
+P.up   = upper(P, P.text)                   # call B
+```
+
+**After the first run.** Both outputs were missing, so A ran, then B. On disk
+(hashes shortened):
+
+```text
+nodes/make_text/<hashA>/text.txt            "hello"
+                       .rip/text.txt.hash   blake3:aaa      ← hash of "hello"
+                       .rip/text.txt.stat   s1              ← size, mtime, ctime, inode of text.txt
+                       .rip/dependencies.toml  recipe "echo {word} > {text}"
+
+nodes/upper/<hashB>/upper.txt               "HELLO"
+                   .rip/upper.txt.hash / .stat
+                   .rip/dependencies.toml   recipe "tr a-z A-Z < {text} > {up}"
+                                            parents: text.txt, consumed_hash = blake3:aaa
+```
+
+- `<hashA>` comes from the rule name, its location and `word="hello"`.
+- `<hashB>` comes from the rule name, its location and A's provenance hash.
+- `consumed_hash` is B's note to itself: "I was built from a `text.txt` whose
+  hash was `aaa`."
+
+**The checks, in order.** The checks run for each call in turn, and the first
+one that answers wins:
+
+1. Is an output file missing? Then the call **runs**.
+2. Is `dependencies.toml` missing? Then the last attempt never finished, and
+   the call **runs**.
+3. Does the recipe differ from the recorded one? Then the call **runs**.
+4. For each parent, the call compares the parent's hash now with its
+   `consumed_hash`. A different hash means the call **runs**. To get the
+   parent's hash now, it first checks whether the parent's `.stat` still
+   matches the file. If it does, the stored `.hash` is used and the file isn't
+   read. If it doesn't, the file is read and hashed again.
+5. Otherwise the call is **cached**.
+
+**Every case, starting from the state after the first run:**
+
+| You do this, then run | A (`make_text`) | B (`upper`) | Why |
+|---|---|---|---|
+| Nothing | cached | cached | A: files and record present, recipe same. B: `.stat` matches, so stored `aaa` is used, and `aaa == consumed aaa`. No file is read. |
+| `touch text.txt` (same bytes, new mtime) | cached | cached | B: `.stat` no longer matches, so `text.txt` is hashed again, giving `aaa`, which is unchanged. The new `.stat` is saved, so the next run is free again. Cost: one hash. |
+| Edit `text.txt` to "bye" | cached ⚠ | **runs** | B: `.stat` mismatch leads to a rehash, giving `bbb ≠ aaa` (`parent_content_changed`). B writes "BYE". A itself never checks its own bytes, so your edit stays. |
+| Delete `upper.txt` | cached | **runs** | B: output missing. |
+| Delete `text.txt` | **runs** | cached | A: output missing, so it runs and writes "hello" again, hash `aaa`. B waits for A (`parent_will_run`), then compares: `aaa == aaa`, so it stays cached. |
+| Change `word="bye"` | **runs** (new folder) | **runs** (new folder) | A's arguments changed, so `<hashA'>` is new. B's parent changed, so `<hashB'>` is new. Both new folders are missing. The old "hello" folders stay on disk and are still valid if you go back to "hello". |
+| Edit A's template to `echo {word}!` | **runs** in place | **runs** | A: `recipe_changed`, so it reruns in its old folder and writes "hello!", hash `ccc`. B: `ccc ≠ aaa`. |
+| Edit A's template so it gives the same bytes (e.g. `printf '%s\n' {word}`) | **runs** in place | cached | A reruns, but the result is still `aaa`, so B keeps its cache. |
+| Edit B's template | cached | **runs** in place | B: `recipe_changed`. |
+| Comment, docstring or refactor that builds the same template | cached | cached | The recipe text is identical. |
+| Rename B's parameter `text` → `src` | cached | **runs** in place | Same folder, because arguments count by position. But the recipe's parameter names changed, so B reruns. |
+| Rename or move B's function (new name or module) | cached | **runs** (new folder) | The location is part of the provenance hash. |
+| B crashes or fails halfway | cached | **runs** next time | B's `dependencies.toml` is deleted when it starts and is only written again on success, so it's missing (`incomplete_run`). |
+| `--invalidate` A | **runs** | cached | Forced. A writes the same bytes `aaa`, so B stays cached. |
+| `mv` the whole project elsewhere | cached | cached | Paths are stored relative to `nodes/` (`<nodes>/` in recipes). `mv` keeps the inode, so every `.stat` still matches. |
+| `cp -r` the project elsewhere | cached | cached | New inodes mean every `.stat` mismatches, so each parent is hashed once more. The bytes are the same, so nothing reruns. |
+| Switch hasher (`blake3` → `sha256`) | cached | **runs** | B's `consumed_hash` is tagged `blake3` (`consumed_hash_other_hasher`). Afterwards `text.txt` has a new `sha256` hash stored. |
+| `explain` after editing `text.txt` | cached | undecided | `explain` may not read whole files, and `.stat` mismatches, so it can't tell (`parent_hash_unchecked`). A real run or `--dry-run` settles it. |
+
+**The pattern:**
+
+- **Folders** come from what the call is: rule name, location, arguments and
+  parents. Change one of those and you get a new folder.
+- **Reruns in place** come from what the call does or produced: missing files,
+  an unfinished attempt, a changed recipe, changed parent bytes, or
+  `--invalidate`.
+- **`.hash` and `.stat`** are only a shortcut. They decide whether a parent's
+  file has to be read again to learn its hash. A wrong timestamp can only cost
+  a re-read, never a stale reuse.
+- **The ⚠ case:** a hand-edited output is noticed by its children, never by
+  the call that produced it.
+
 ### Command work directories
 
 Commands may use the built-in `{workdir}` placeholder to refer to the call's
