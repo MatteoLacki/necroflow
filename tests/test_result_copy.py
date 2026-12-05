@@ -164,9 +164,8 @@ def test_publication_failure_leaves_completed_nodes_cached(tmp_path, monkeypatch
         with pytest.raises(subprocess.CalledProcessError):
             cli.main(args)
 
-    state = next(nodes.glob("*/*/.rip/state"))
-    assert state.read_text().strip() == "up_to_date"
-    output = state.parent.parent / "result.txt"
+    record = next(nodes.glob("*/*/.rip/dependencies.toml"))
+    output = record.parent.parent / "result.txt"
     original_mtime = output.stat().st_mtime_ns
     cli.main(args)
     assert output.stat().st_mtime_ns == original_mtime

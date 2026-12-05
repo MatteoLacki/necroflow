@@ -609,7 +609,7 @@ It converts requested Nodes to owning RuleCalls, follows `parent_calls`, and pre
 Requesting one co-output activates the complete RuleCall; only later CLI result copying remains Node-selective.
 
 `planning.plan_execution()` partitions active and orphan RuleCalls, then walks the active calls once in registration order, which is topological by construction.
-A call that will be rebuilt leaves its active descendants open, with reason `parent_will_run`, until it finishes and its bytes can be checked. A descendant is decided at once only when a reason of its own already settles it: missing outputs, forced invalidation, or compromised state. Verdicts and reasons live in the returned `ExecutionPlan`, never on the RuleCall.
+A call that will be rebuilt leaves its active descendants open, with reason `parent_will_run`, until it finishes and its bytes can be checked. A descendant is decided at once only when a reason of its own already settles it: missing outputs, forced invalidation, an incomplete last run, or a changed recipe. Verdicts and reasons live in the returned `ExecutionPlan`, never on the RuleCall.
 
 Once every parent call is up to date, each call gets one verdict. The checks run
 in this order and stop at the first that applies:
@@ -620,7 +620,8 @@ in this order and stop at the first that applies:
         ▼
  any stale reason? ────────────────── yes ──► STALE     (will run)
    · forced_invalidation
-   · state file is not "up_to_date"  (compromised_prior_state)
+   · no dependencies.toml: the last attempt never finished  (incomplete_run)
+   · recipe differs from the recorded one  (recipe_changed)
    · invalidator token changed
    · dependency metadata missing or mismatched
    · a parent's consumed_hash is missing, or from another hasher
@@ -639,7 +640,8 @@ When the verdict is decided depends on the parents:
  all parent calls UP_TO_DATE   ──► run the checks above now, while planning
  some parent call will run:
      own outputs missing,      ──► MISSING or STALE at once
-     forced or compromised
+     forced, incomplete
+     or recipe changed
      otherwise                 ──► left open until the parent finishes, then run the
                                    checks against the parent's new bytes
 ```

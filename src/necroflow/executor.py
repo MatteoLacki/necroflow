@@ -37,15 +37,6 @@ class Phase(Enum):
     BLOCKED = "blocked"  # an ancestor failed or was interrupted
 
 
-# `.rip/state` values for the phases of a call that runs.
-_STORED_STATE = {
-    Phase.RUNNING: "running",
-    Phase.DONE: "up_to_date",
-    Phase.FAILED: "failed",
-    Phase.INTERRUPTED: "interrupted",
-}
-
-
 class ExecutionFailed(ExceptionGroup):
     """Raised by a keep-going run with failures; carries the whole report."""
 
@@ -181,11 +172,10 @@ class Execution:
         ]
 
     def _transition(self, call: RuleCall, phase: Phase) -> None:
-        """Move a call to `phase`; entering or leaving RUNNING updates `.rip/state`."""
-        key = call.relative_path
-        if Phase.RUNNING in (phase, self.phase[key]):
-            call.write_state(_STORED_STATE[phase])
-        self.phase[key] = phase
+        """Move a call to `phase`; entering RUNNING discards its commit record."""
+        if phase is Phase.RUNNING:
+            call.discard_commit()
+        self.phase[call.relative_path] = phase
 
     def _settle(self, calls: list[RuleCall]) -> None:
         """Decide waiting calls whose parents are all done: cached or ready."""
@@ -251,13 +241,16 @@ class Execution:
         self._settle(self.children[call.relative_path])
 
     def _commit(self, call: RuleCall, outcome: Outcome) -> None:
-        """Validate every co-output, then record the call as up to date."""
+        """Validate every co-output, then record the call as up to date.
+
+        `write_dependencies` goes last: the commit record it writes is what
+        later runs trust, so a crash before it leaves the call incomplete.
+        """
         missing = [output.path for output in call.outputs if not output.path.exists()]
         if missing:
             raise RuntimeError(
                 "command succeeded but output missing: " + ", ".join(map(str, missing))
             )
-        call.write_dependencies(self.plan.hashes)
         write_ancestor_tgf(call)
         event = RuleCallExecution.from_call(
             call,
@@ -269,6 +262,7 @@ class Execution:
             output_size_bytes=call.output_size_bytes(),
         )
         event.write_run_toml()
+        call.write_dependencies(self.plan.hashes)
         self._record(event)
         self._transition(call, Phase.DONE)
         _logger.job_done(call, event.duration_seconds())

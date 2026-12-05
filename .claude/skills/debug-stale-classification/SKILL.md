@@ -14,7 +14,7 @@ necroflow explain --json job.toml
 necroflow doctor job.toml
 ```
 
-Explain reports RuleCalls in registration order with nested output Nodes. Reasons include `output_missing`, `up_to_date`, `parent_will_run`, `consumed_hash_missing`, `consumed_hash_other_hasher`, `parent_content_changed`, `parent_hash_unchecked`, `parent_undecided`, `dependency_metadata_missing_or_invalid`, `dependency_metadata_mismatch`, `forced_invalidation`, `invalidator_changed`, and `compromised_prior_state`.
+Explain reports RuleCalls in registration order with nested output Nodes. Reasons include `output_missing`, `up_to_date`, `parent_will_run`, `consumed_hash_missing`, `consumed_hash_other_hasher`, `parent_content_changed`, `parent_hash_unchecked`, `parent_undecided`, `dependency_metadata_missing_or_invalid`, `dependency_metadata_mismatch`, `forced_invalidation`, `invalidator_changed`, `recipe_changed`, and `incomplete_run`.
 
 ## Classification model
 
@@ -39,7 +39,7 @@ Current hashes trust `.rip/{filename}.hash` only while the output's stat signatu
 - Parent rebuilt, child cached: the rebuilt output bytes were identical to the child's consumed hash.
 - Parent rebuilt, child replayed: default cascading policy, changed output bytes, or another child cache check required replay.
 - Bare external path string: fingerprint includes path text, not external bytes. Ingest with `symlink(Type, path)`, use an invalidator, or include content in config.
-- Leftover `.rip/state = running`: compromised call reruns (a crash or kill; a failure elsewhere no longer leaves running siblings unrecorded).
+- Outputs without `.rip/dependencies.toml`: `incomplete_run`, the call reruns (its last attempt failed, was interrupted or crashed).
 - Constraints and `repeat`: execution policy, excluded from identity.
 
 ## Force replay
@@ -60,7 +60,6 @@ Forced labels do not add requirements.
 ## Inspect metadata
 
 ```text
-<workdir>/.rip/state
 <workdir>/.rip/dependencies.toml
 <workdir>/.rip/{filename}.hash
 <workdir>/.rip/{filename}.invalidation

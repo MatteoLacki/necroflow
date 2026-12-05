@@ -37,7 +37,7 @@ def test_nullable_command_and_descendant_cache(tmp_path, plugin):
     mtimes = [n.path.stat().st_mtime_ns for n in pipeline.nodes]
     for node in pipeline.nodes:
         call = node.rule_call
-        assert call.state_file.read_text().strip() == "up_to_date"
+        assert call.is_committed
         doc = tomlkit.parse((call.metadata_dir / "dependencies.toml").read_text())
         assert doc.get("config_null_paths", []) == (
             [["plugin"]] if plugin is None else []

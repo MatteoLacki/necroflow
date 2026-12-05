@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 from necroflow import Pipeline, DAG, Node
+from necroflow.executor import run
+from necroflow.planning import Verdict, plan_execution
 
 
 class A(Node):
@@ -45,100 +47,85 @@ def simple_dag(tmp_path):
     return dag, P
 
 
-# --- unit tests for state file helpers ---
+# --- the commit record: `.rip/dependencies.toml` ---
 
 
-def test_fresh_state_not_compromised(tmp_path):
-    assert not _call(tmp_path).is_compromised
+def test_fresh_call_is_not_committed(tmp_path):
+    assert not _call(tmp_path).is_committed
 
 
-def test_running_state_is_compromised(tmp_path):
-    n = _call(tmp_path)
-    n.write_state("running")
-    assert n.is_compromised
+def test_successful_run_commits_every_call(tmp_path):
+    dag, P = simple_dag(tmp_path)
+    dag.run()
+
+    for call in dag.calls.values():
+        assert call.is_committed
 
 
-def test_up_to_date_state_not_compromised(tmp_path):
-    n = _call(tmp_path)
-    n.write_state("running")
-    n.write_state("up_to_date")
-    assert not n.is_compromised
+def test_discard_commit_removes_the_record(tmp_path):
+    dag, P = simple_dag(tmp_path)
+    dag.run()
+
+    P.b.rule_call.discard_commit()
+
+    assert not P.b.rule_call.is_committed
+    assert P.b.rule_call.read_dependencies() is None
 
 
-def test_failed_state_is_compromised(tmp_path):
-    n = _call(tmp_path)
-    n.write_state("running")
-    n.write_state("failed")
-    assert n.is_compromised
+# --- integration: a crash mid-attempt → the call reruns ---
 
 
-def test_interrupted_state_is_compromised(tmp_path):
-    n = _call(tmp_path)
-    n.write_state("running")
-    n.write_state("interrupted")
-    assert n.is_compromised
+def test_crash_mid_attempt_reruns_call(tmp_path):
+    """An attempt discards the record first, so a crash leaves it uncommitted."""
+    dag, P = simple_dag(tmp_path)
+    dag.run()
+    P.b.rule_call.discard_commit()  # what a started attempt does first
+    P.b.path.write_text("half written")
+
+    key = P.b.rule_call.relative_path
+    plan = plan_execution(dag)
+    assert plan.verdicts[key] is Verdict.STALE
+    assert plan.reasons[key] == ({"kind": "incomplete_run"},)
+
+    dag.run()
+    assert P.b.path.read_text() == ""
 
 
-def test_write_state_rejects_unknown_values(tmp_path):
-    """Only the four documented run states may be persisted.
+def test_failed_forced_rerun_is_not_trusted(tmp_path):
+    """The old record matches a forced rerun's recipe and parents.
 
-    Any other value would be read back as compromised anyway; rejecting it at
-    write time keeps a typo from silently forcing a rerun on every invocation.
+    It must not survive the rerun, or a failure would leave partial outputs
+    looking up to date.
     """
-    n = _call(tmp_path)
-    with pytest.raises(ValueError, match="unknown RuleCall state"):
-        n.write_state("done")
-    assert not n.state_file.exists()
+    flag = tmp_path / "fail-now"
+    rule = Command._create(
+        "flaky",
+        Inputs(flag=str),
+        Outputs(c=C),
+        "printf partial > {c}; test ! -e {flag}",
+    )
+    dag = DAG(outdir=tmp_path / "nodes")
+    P = Pipeline(dag)
+    P.c = rule(P, flag=str(flag))
+    dag.require([P.c])
+    run(dag)
+    assert P.c.rule_call.is_committed
+
+    flag.touch()
+    with pytest.raises(Exception):
+        run(dag, forced_stale_call_keys={P.c.rule_call.relative_path})
+
+    assert P.c.path.read_text() == "partial"
+    assert not P.c.rule_call.is_committed
+    flag.unlink()
+    plan = plan_execution(dag)
+    assert plan.reasons[P.c.rule_call.relative_path] == ({"kind": "incomplete_run"},)
 
 
-# --- integration: successful run writes up_to_date ---
+# --- integration: failed or interrupted attempts leave no record ---
 
 
-def test_successful_run_not_compromised(tmp_path):
-    dag, P = simple_dag(tmp_path)
-    dag.run()
-
-    for n in dag.calls.values():
-        assert not n.is_compromised
-
-
-# --- integration: simulated crash → nodes re-run ---
-
-
-def test_simulated_crash_reruns_call(tmp_path):
-    dag, P = simple_dag(tmp_path)
-    dag.run()
-
-    b_node = next(n for n in dag.nodes if n.rule.__name__ == "make_b")
-
-    # simulate crash: overwrite state file directly
-    b_node.rule_call.state_file.write_text("running")
-
-    mtime_before = b_node.path.stat().st_mtime
-    time.sleep(0.05)
-    dag.run()
-    assert b_node.path.stat().st_mtime > mtime_before
-
-
-def test_unknown_state_reruns_node_instead_of_trusting_cache(tmp_path):
-    """Malformed persisted state must fail safe by forcing the node to run again."""
-
-    dag, pipeline = simple_dag(tmp_path)
-    dag.run()
-    node = pipeline.b
-    node.rule_call.state_file.write_text("unknown-state")
-    mtime_before = node.path.stat().st_mtime
-
-    time.sleep(0.05)
-    dag.run()
-
-    assert node.path.stat().st_mtime > mtime_before
-
-
-# --- integration: failed node → FAILED state + re-run next time ---
-
-
-def test_failed_node_state(tmp_path):
+def test_failed_node_is_not_committed(tmp_path):
     dag = DAG(outdir=tmp_path)
     P = Pipeline(dag)
     P.c = R_fail_c(P, x="x")
@@ -147,15 +134,10 @@ def test_failed_node_state(tmp_path):
     with pytest.raises(Exception):
         dag.run()
 
-    c_node = next(n for n in dag.nodes if n.rule.__name__ == "fail_c")
-    assert c_node.rule_call.state_file.read_text() == "failed"
-    assert c_node.rule_call.is_compromised
+    assert not P.c.rule_call.is_committed
 
 
-# --- integration: interrupted node (signal) → INTERRUPTED state ---
-
-
-def test_interrupted_node_state(tmp_path):
+def test_interrupted_node_is_not_committed(tmp_path):
     dag = DAG(outdir=tmp_path)
     P = Pipeline(dag)
     P.c = R_signal_c(P, x="x")
@@ -164,9 +146,7 @@ def test_interrupted_node_state(tmp_path):
     with pytest.raises(Exception):
         dag.run()
 
-    c_node = next(n for n in dag.nodes if n.rule.__name__ == "signal_c")
-    assert c_node.rule_call.state_file.read_text() == "interrupted"
-    assert c_node.rule_call.is_compromised
+    assert not P.c.rule_call.is_committed
 
 
 # --- integration: retry after failure / interruption ---

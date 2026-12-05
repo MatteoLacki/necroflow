@@ -2381,7 +2381,7 @@ def _explain_by_label(payload):
 
 
 def test_explain_json_reports_stale_causes(tmp_path, factory_file, capsys):
-    """Explain must distinguish forced, compromised, and changed-parent staleness."""
+    """Explain must distinguish forced, incomplete, and changed-parent staleness."""
 
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
@@ -2396,13 +2396,15 @@ def test_explain_json_reports_stale_causes(tmp_path, factory_file, capsys):
     }
 
     b_output = _real_output(outdir, "b.txt")
-    (b_output.parent / ".rip" / "state").write_text("running")
+    record = b_output.parent / ".rip" / "dependencies.toml"
+    committed = record.read_text()
+    record.unlink()
     main(["explain", "--json", "--outdir", str(outdir), str(job)])
-    compromised = _explain_by_label(_json_stdout(capsys))
-    assert "compromised_prior_state" in {
-        reason["kind"] for reason in compromised["b"]["reasons"]
+    incomplete = _explain_by_label(_json_stdout(capsys))
+    assert {reason["kind"] for reason in incomplete["b"]["reasons"]} == {
+        "incomplete_run"
     }
-    (b_output.parent / ".rip" / "state").write_text("up_to_date")
+    record.write_text(committed)
 
     time.sleep(0.05)
     _real_output(outdir, "a.txt").write_text("changed")

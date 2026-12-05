@@ -51,15 +51,15 @@ MISSING, STALE, UP_TO_DATE, UNDECIDED
 
 Verdicts and their reasons belong to the invocation's `ExecutionPlan` (`plan.verdicts`, `plan.reasons`), not to the RuleCall, so `explain` and a run over the same DAG never share state. `UNDECIDED` arises only when untrusted parents may not be hashed, i.e. in `explain`.
 
-Planning is one pass in registration order, which is topological because a call is interned after the calls producing its inputs. Descendants of a call that will run remain unclassified, with reason `parent_will_run`, unless a reason of their own already decides them: absent outputs (`MISSING`), forced invalidation, or compromised state (`STALE`). After each parent finishes, the executor classifies the open children against final parent bytes, so identical bytes keep them cached. Execution still waits for every parent to succeed.
+Planning is one pass in registration order, which is topological because a call is interned after the calls producing its inputs. Descendants of a call that will run remain unclassified, with reason `parent_will_run`, unless a reason of their own already decides them: absent outputs (`MISSING`), forced invalidation, an incomplete last run, or a changed recipe (`STALE`). After each parent finishes, the executor classifies the open children against final parent bytes, so identical bytes keep them cached. Execution still waits for every parent to succeed.
 
 An available call is:
 
 - `MISSING` when any declared output is absent;
-- `STALE` when forced, compromised, invalidator-changed, a parent will rerun under the default policy, or parent-content evidence requires replay;
+- `STALE` when forced, incomplete, recipe-changed, invalidator-changed, a parent will rerun under the default policy, or parent-content evidence requires replay;
 - otherwise `UP_TO_DATE`.
 
-A `.rip/state` file containing anything except `up_to_date` is compromised. Missing state remains trusted for older complete cache entries.
+`.rip/dependencies.toml` is the commit record. Entering `RUNNING` deletes it, and a successful call writes it last, so outputs without it come from an attempt that never finished (`incomplete_run`).
 
 ### Consumed parent hashes
 
@@ -111,7 +111,7 @@ WAITING --all parents DONE--> classify
 WAITING --an ancestor FAILED or INTERRUPTED--> BLOCKED
 ```
 
-Entering or leaving `RUNNING` writes `.rip/state` (`running`, then `up_to_date`, `failed`, or `interrupted`). Cached and blocked calls write no state. A blocked call is never submitted, gets no report event, and is counted as blocked in the run summary.
+Entering `RUNNING` deletes `.rip/dependencies.toml`; success writes it again, last. Failed and interrupted calls are left without it; cached and blocked calls keep theirs. A blocked call is never submitted, gets no report event, and is counted as blocked in the run summary.
 
 ## Scheduling
 
@@ -212,7 +212,7 @@ Without `keep_going`, the first failure stops new submissions. Calls already run
 
 `dry_run=True` classifies currently available calls under the lock. It executes nothing, deletes nothing, and skips `on_complete`. Its only write is refreshing stored parent hashes it had to recompute, as a real run would.
 
-Descendants of calls that would run remain unknown until real parent bytes exist (`state = null`, `will_run = null`, reason `parent_will_run`), unless their own outputs are missing or they are forced or compromised. Explain nests output Nodes under each RuleCall.
+Descendants of calls that would run remain unknown until real parent bytes exist (`state = null`, `will_run = null`, reason `parent_will_run`), unless their own outputs are missing or they are forced, incomplete or recipe-changed. Explain nests output Nodes under each RuleCall.
 
 `explain` (CLI and MCP) takes no lock and may run beside a real run, so it never reads whole outputs and never writes. A consumer whose parent's stored hash is not trusted gets `state = "undecided"`, `will_run = null`, and reason `parent_hash_unchecked`; its descendants get `state = null` and reason `parent_undecided`. A real run or dry run settles them.
 
@@ -301,13 +301,13 @@ ready = [source]
 remaining = [source, analyze, checksum, report]
 ```
 
-FIFO returns `[source]`. The executor checks resources, writes
-`source/.rip/state = "running"`, and submits
+FIFO returns `[source]`. The executor checks resources, deletes
+`source/.rip/dependencies.toml`, and submits
 `rule_call_runner(source, log_path)`.
 
-After runner success, the executor validates every declared output, writes
-dependency metadata, hashes and invalidator tokens, writes the ancestor graph
-and successful state, creates one `RuleCallExecution`, and writes `run.toml`.
+After runner success, the executor validates every declared output, writes the
+ancestor graph, creates one `RuleCallExecution` and writes `run.toml`, then
+stores output hashes and invalidator tokens and finally `dependencies.toml`.
 
 ### Newly available children
 

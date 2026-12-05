@@ -8,6 +8,20 @@
   explicitly and name the cumulative duration clearly. Verify with overlapping
   calls so parallel runtime is not counted twice as wall time.
 
+## Crash durability
+
+- [ ] Make the commit record durable across power loss or a kernel crash.
+  A crashed necroflow process is already safe: `dependencies.toml` is written last,
+  and a partial `dependencies.toml` (the commit record) or stored-hash file
+  leads to a rerun or a rehash. Without `fsync`, though, the kernel may persist
+  `dependencies.toml` before the outputs or hashes (ext4 can leave
+  zero-length files). That leaves a truncated output trusted by its own call,
+  because only existence is checked. Fix: one atomic-write helper (temp file,
+  `fsync`, `os.replace`) for `write_dependencies` and
+  `OutputHashes._store`. Also `fsync` each output and the call folder in
+  `Execution._commit` before writing `dependencies.toml`. Watch the cost on NFS and
+  Lustre. Tests can only check the write order.
+
 ## GitHub Actions follow-up plan
 
 1. [ ] Add a packaging validation job on Ubuntu with Python 3.14.

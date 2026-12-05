@@ -230,7 +230,7 @@ def test_repeat_raises_last_command_failure_after_limit(tmp_path):
 
     assert caught.value.returncode == 7
     assert attempts == 3
-    assert P.out.rule_call.state_file.read_text() == "failed"
+    assert not P.out.rule_call.is_committed
 
 
 def test_run_handles_outdir_with_spaces(tmp_path):
@@ -351,7 +351,7 @@ def test_run_idempotent(tmp_path):
     assert P.b.path.stat().st_mtime == mtime_b
 
 
-@pytest.mark.parametrize("cause", ["forced", "missing", "compromised"])
+@pytest.mark.parametrize("cause", ["forced", "missing", "incomplete"])
 def test_parent_rebuild_with_identical_bytes_keeps_descendants_cached(tmp_path, cause):
     """A rebuild that reproduces identical bytes does not cascade.
 
@@ -370,7 +370,7 @@ def test_parent_rebuild_with_identical_bytes_keeps_descendants_cached(tmp_path, 
     elif cause == "missing":
         P.a.path.unlink()
     else:
-        P.a.rule_call.state_file.write_text("running")
+        P.a.rule_call.discard_commit()
     report = run_pipeline(P, **options)
 
     assert report[P.a.rule_call.relative_path.as_posix()].cached is False
@@ -1324,7 +1324,7 @@ def test_fail_fast_records_calls_already_running(tmp_path):
     """Without keep_going, a failure stops new submissions but not running calls.
 
     Calls already running finish anyway. Recording them keeps their work: the
-    next run finds them cached instead of rerunning them as compromised.
+    next run finds them cached instead of rerunning them as incomplete.
     """
     P = Pipeline(DAG(tmp_path))
     P.slow = R_slow_a(P, x="slow")
@@ -1333,7 +1333,7 @@ def test_fail_fast_records_calls_already_running(tmp_path):
     with pytest.raises(subprocess.CalledProcessError):
         run_pipeline(P, resource_caps={"threads": 2})
 
-    assert P.slow.rule_call.state_file.read_text() == "up_to_date"
+    assert P.slow.rule_call.is_committed
     plan = plan_execution(P.dag)
     assert plan.verdicts[P.slow.rule_call.relative_path] is Verdict.UP_TO_DATE
 

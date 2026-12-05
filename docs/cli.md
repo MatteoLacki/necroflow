@@ -195,7 +195,7 @@ necroflow explain --node counts job.toml
 necroflow explain --json job.toml
 ```
 
-`explain` reports requested RuleCalls and ancestors in FIFO registration order, nesting all declared output Nodes under each call. It shows predicted workdir, state, command, resources, tri-state `will_run`, and reasons such as `output_missing`, `up_to_date`, `parent_will_run`, `consumed_hash_missing`, `parent_content_changed`, `parent_hash_unchecked`, `parent_undecided`, `forced_invalidation`, `invalidator_changed`, and `compromised_prior_state`. Descendants of calls that would run remain unknown until real parent bytes exist, unless their own outputs are missing or they are forced or compromised.
+`explain` reports requested RuleCalls and ancestors in FIFO registration order, nesting all declared output Nodes under each call. It shows predicted workdir, state, command, resources, tri-state `will_run`, and reasons such as `output_missing`, `up_to_date`, `parent_will_run`, `consumed_hash_missing`, `parent_content_changed`, `parent_hash_unchecked`, `parent_undecided`, `forced_invalidation`, `invalidator_changed`, `recipe_changed`, and `incomplete_run`. Descendants of calls that would run remain unknown until real parent bytes exist, unless their own outputs are missing or they are forced, incomplete or recipe-changed.
 
 `explain` never reads whole outputs and never writes the node store. When a parent was edited after its hash was stored, its consumer is reported as `state = "undecided"` with reason `parent_hash_unchecked`, and descendants get reason `parent_undecided`. Run `necroflow run --dry-run` to settle them: it hashes the parent and stores the digest.
 

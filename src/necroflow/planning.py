@@ -68,11 +68,11 @@ def classify_call(
     missing = [str(output.path) for output in call.outputs if not output.path.exists()]
     if missing:
         return Verdict.MISSING, ({"kind": "output_missing", "paths": missing},)
-    stale = (
-        _own_state_reasons(call, forced)
-        + _recipe_reasons(call)
-        + _invalidator_reasons(call)
-    )
+    own = _own_state_reasons(call, forced)
+    if not call.is_committed:
+        # No record to compare recipe or lineage against: rerun.
+        return Verdict.STALE, tuple(own)
+    stale = own + _recipe_reasons(call) + _invalidator_reasons(call)
     lineage, unchecked = _lineage_reasons(call, hashes, threads)
     stale += lineage
     if stale:
@@ -87,14 +87,16 @@ def _settled_without_parents(
 ) -> tuple[Verdict, tuple[Reason, ...]] | None:
     """Return a verdict that no rebuilt parent can change, or None.
 
-    Missing outputs, forced invalidation, compromised state, and a changed
-    recipe make a call run whatever bytes its parents produce, so they are
-    reported at once.
+    Missing outputs, forced invalidation, an incomplete last run, and a
+    changed recipe make a call run whatever bytes its parents produce, so they
+    are reported at once.
     """
     missing = [str(output.path) for output in call.outputs if not output.path.exists()]
     if missing:
         return Verdict.MISSING, ({"kind": "output_missing", "paths": missing},)
-    own = _own_state_reasons(call, forced) + _recipe_reasons(call)
+    own = _own_state_reasons(call, forced)
+    if call.is_committed:
+        own += _recipe_reasons(call)
     if own:
         return Verdict.STALE, tuple(own)
     return None
@@ -104,8 +106,9 @@ def _own_state_reasons(call: RuleCall, forced: bool) -> list[Reason]:
     reasons: list[Reason] = []
     if forced:
         reasons.append({"kind": "forced_invalidation"})
-    if call.is_compromised:
-        reasons.append({"kind": "compromised_prior_state"})
+    if not call.is_committed:
+        # Outputs exist (checked first) but no attempt finished writing them.
+        reasons.append({"kind": "incomplete_run"})
     return reasons
 
 

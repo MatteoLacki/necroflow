@@ -24,9 +24,9 @@ source .venv/bin/activate
 
 These have been true since the June refactors and are load-bearing design decisions:
 
-- **Filesystem is state, no databases.** Run state is plain text in `.rip/state`
-  (`running` / `up_to_date` / `failed` / `interrupted`); a leftover `running` after a crash,
-  or any unrecognized state value, marks the RuleCall compromised and forces a re-run.
+- **Filesystem is state, no databases.** `.rip/dependencies.toml` is the commit record:
+  deleted when an attempt starts and written last on success. Outputs without it
+  (a failure, an interruption or a crash) are `incomplete_run` and rerun.
   The concurrency lock is `fcntl.flock` on
   `.rip/necroflow.lock` — one instance per node store.
 - **Content-addressed, not time-addressed.** Each consumer records `consumed_hash` for
@@ -61,8 +61,8 @@ These have been true since the June refactors and are load-bearing design decisi
   attempt. Retry policy remains outside fingerprints.
 - **Exit 0 with a missing declared output is a failure.** The executor checks `path.exists()`
   after every job.
-- **`.rip/` per-RuleCall metadata**: `dependencies.toml` (lineage, mixed-input plain values,
-  and consumed immutable parent hashes), `{filename}.hash`, `job.log`, `state`, `run.toml` (call timings/size), `graph.tgf`
+- **`.rip/` per-RuleCall metadata**: `dependencies.toml` (the commit record: lineage, recipe, mixed-input plain values,
+  and consumed immutable parent hashes), `{filename}.hash`, `job.log`, `run.toml` (call timings/size), `graph.tgf`
   (ancestor DAG in Trivial Graph Format), `{filename}.invalidation` (Node invalidator token, when set).
 - **Canonicalization is eager; labels are explicit.** Every `Pipeline(dag, ...)` references a
   shared DAG. A rule call fingerprints and interns its `RuleCall` immediately; equivalent calls

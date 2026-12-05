@@ -11,7 +11,7 @@ Derived from the git history: what the refactors converged on, and why.
 
 ### Filesystem is state — no databases
 Prefer plain files over embedded databases for local state.
-- State lives in `.rip/state` (text: `running` / `up_to_date` / `failed`)
+- The commit record is `.rip/dependencies.toml`: deleted when an attempt starts, written last on success
 - Concurrency lock is `fcntl.flock` on `.rip/necroflow.lock`
 - Provenance is `dependencies.toml` + `{filename}.hash` — readable without tooling
 - Rationale: SQLite was dropped because plain files compose better with standard Unix tools, survive crashes identically, and eliminate a dependency.
@@ -41,7 +41,7 @@ When a module grows a second conceptual domain, extract it:
 
 ### Methods own their domain
 State transitions belong on the object that owns the state.
-- `call.write_state()`, `call.is_compromised`, `call.read_dependencies()` → on `RuleCall`
+- `call.discard_commit()`, `call.is_committed`, `call.read_dependencies()` → on `RuleCall`
 - Per-run state (`Phase`) belongs to the executor's `Execution`; cache verdicts to `ExecutionPlan`
 - `rule.resources` → on `Rule`
 - Free functions in `executor.py` that operated on node internals were moved to methods
@@ -97,7 +97,7 @@ The first executor: `done_ids = {id(n) for n in nodes if check_cache(n)}`. Two p
 2. A set of done ids carries no failure/running state — a `Phase` per call key makes run state queryable.
 
 ### SQLite as "proper" persistence
-`StateDB` (SQLite) was introduced June 20, removed June 25 — 5 days. The plain `.rip/state` file approach was simpler, survived crashes identically, required no dependency, and composed with standard tools. Don't reach for a database for simple flags.
+`StateDB` (SQLite) was introduced June 20, removed June 25 — 5 days. A plain `.rip/state` file (since folded into `dependencies.toml` as the commit record) was simpler, survived crashes identically, required no dependency, and composed with standard tools. Don't reach for a database for simple flags.
 
 ### No tests until it hurts
 First 9 days had zero tests. First tests (June 19) immediately exposed a co-output collision bug (`_node_hash` colliding for sibling outputs) that had been invisible. Write tests from the first non-trivial function.

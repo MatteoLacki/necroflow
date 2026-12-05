@@ -384,7 +384,7 @@ def test_container_failure_is_a_process_failure(tmp_path, fake_docker):
     with pytest.raises(subprocess.CalledProcessError) as info:
         dag.run()
     assert info.value.returncode == 7
-    assert p.out.rule_call.state_file.read_text() == "failed"
+    assert not p.out.rule_call.is_committed
 
 
 @pytest.mark.skipif(

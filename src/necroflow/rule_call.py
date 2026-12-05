@@ -26,10 +26,6 @@ if TYPE_CHECKING:
     from necroflow.construction import Executable
 
 
-# Values `.rip/state` may hold. Only "up_to_date" is trusted; any other value,
-# including a "running" left by a crash, compromises the call.
-STORED_STATES = ("running", "up_to_date", "failed", "interrupted")
-
 # Stands in for the node-store root in a recorded recipe's template.
 NODES_TOKEN = "<nodes>"
 
@@ -268,8 +264,9 @@ class RuleCall:
         return self.workdir / ".rip"
 
     @property
-    def state_file(self) -> Path:
-        return self.metadata_dir / "state"
+    def dependencies_file(self) -> Path:
+        """The commit record: present only after the last attempt succeeded."""
+        return self.metadata_dir / "dependencies.toml"
 
     def log_path(self) -> Path:
         """Return this call's captured job-output path."""
@@ -289,11 +286,13 @@ class RuleCall:
         return None if name is None else self.config[name]
 
     @property
-    def is_compromised(self) -> bool:
-        return (
-            self.state_file.exists()
-            and self.state_file.read_text().strip() != "up_to_date"
-        )
+    def is_committed(self) -> bool:
+        """Whether the last attempt finished: its `dependencies.toml` exists.
+
+        The record is removed when an attempt starts and written last on
+        success, so a failed, interrupted or crashed attempt leaves none.
+        """
+        return self.dependencies_file.exists()
 
     @property
     def resources(self) -> dict[str, int | float]:
@@ -314,12 +313,10 @@ class RuleCall:
             self._thread_cap = cap
             self._realized = None
 
-    def write_state(self, state: str) -> None:
-        """Persist this call's run state in `.rip/state`."""
-        if state not in STORED_STATES:
-            raise ValueError(f"unknown RuleCall state: {state!r}")
+    def discard_commit(self) -> None:
+        """Remove the commit record before an attempt touches any output."""
         self.metadata_dir.mkdir(parents=True, exist_ok=True)
-        self.state_file.write_text(state)
+        self.dependencies_file.unlink(missing_ok=True)
 
     def output_size_bytes(self) -> int:
         """Return total non-metadata file bytes in this call's workdir."""
@@ -378,8 +375,10 @@ class RuleCall:
             ) from exc
 
     def write_dependencies(self, hashes: OutputHashes | None = None) -> None:
-        """Persist lineage, consumed parent hashes, output hashes, and invalidators.
+        """Persist output hashes and invalidators, then the commit record.
 
+        `dependencies.toml` (lineage, consumed parent hashes, recipe) is
+        written last: its presence is what marks the call as complete.
         Hashing uses this call's own `threads` resource: the executor still
         holds those threads for the call while it is being completed. A parent
         rehashed here, e.g. after a hasher switch, gets its stored hash refreshed.
@@ -390,7 +389,6 @@ class RuleCall:
         consumed = [hashes.current(parent, threads) for parent in self.parents]
         self.metadata_dir.mkdir(parents=True, exist_ok=True)
         record = tomlkit.dumps(self._dependency_record(consumed))
-        (self.metadata_dir / "dependencies.toml").write_text(record)
         for output in self.outputs:
             if not output.path.exists():
                 continue
@@ -398,6 +396,7 @@ class RuleCall:
             token = output.invalidation_token()
             if token is not None:
                 output.invalidation_file.write_text(token)
+        self.dependencies_file.write_text(record)
 
     def recipe(self) -> dict[str, Any]:
         """Return what this call runs, as compared with the recipe in `.rip`.
@@ -431,20 +430,16 @@ class RuleCall:
 
     def read_recipe(self) -> dict[str, Any] | None:
         """Return the recipe recorded by the last successful run, or None."""
-        path = self.metadata_dir / "dependencies.toml"
         try:
-            recipe = tomlkit.parse(path.read_text()).get("recipe")
+            recipe = tomlkit.parse(self.dependencies_file.read_text()).get("recipe")
         except Exception:
             return None
         return recipe.unwrap() if isinstance(recipe, dict) else None
 
     def read_dependencies(self) -> list[dict] | None:
         """Return recorded parent entries, or None when missing or malformed."""
-        path = self.metadata_dir / "dependencies.toml"
-        if not path.exists():
-            return None
         try:
-            parents = tomlkit.parse(path.read_text()).get("parents")
+            parents = tomlkit.parse(self.dependencies_file.read_text()).get("parents")
         except Exception:
             return None
         if not isinstance(parents, list) or not all(

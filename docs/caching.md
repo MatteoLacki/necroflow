@@ -149,7 +149,7 @@ Invalidators are evaluated when the owning RuleCall becomes classifiable. After 
 
 A RuleCall is the cache unit. Requesting any co-output activates, validates, hashes, retains, reports, and cleans every declared output together. Only requested Nodes are copied into visible `results/`.
 
-After success, each consumer records `consumed_hash` for every parent Node in `dependencies.toml`. Missing, malformed, or other-hasher consumed hashes are stale. Rebuilding a call does not by itself rerun its descendants, whatever caused the rebuild (forced invalidation, missing outputs, or compromised state). A descendant whose only reason to run is a rebuilt parent waits until the parent settles, then compares the parent's new bytes with its recorded consumed hash: identical bytes keep it cached, different bytes rerun it. A descendant whose own outputs are missing, or that is forced or compromised, runs regardless. External edits to cached parent outputs are checked against consumed hashes in the same way.
+After success, each consumer records `consumed_hash` for every parent Node in `dependencies.toml`. Missing, malformed, or other-hasher consumed hashes are stale. Rebuilding a call does not by itself rerun its descendants, whatever caused the rebuild (forced invalidation, missing outputs, an incomplete last run, or a changed recipe). A descendant whose only reason to run is a rebuilt parent waits until the parent settles, then compares the parent's new bytes with its recorded consumed hash: identical bytes keep it cached, different bytes rerun it. A descendant whose own outputs are missing, or that is forced, incomplete or recipe-changed, runs regardless. External edits to cached parent outputs are checked against consumed hashes in the same way.
 
 ### Content hashers
 
@@ -165,7 +165,7 @@ Persistent state that changes outside the DAG does not belong in a node workdir.
 - Changing upstream arguments produces new paths; changing a recipe reruns in place.
 - `.rip/dependencies.toml` stores the identity (format, location, provenance hash), the recipe, accumulated config, declared outputs, canonical parents, and `consumed_hash` values.
 - `.rip/{filename}.hash` stores each declared output's tagged content hash.
-- `.rip/state` stores call state (`running`, `up_to_date`, `failed`, or `interrupted`). A leftover or unknown non-success value compromises the whole call.
+- `dependencies.toml` is also the commit record. It is deleted when an attempt starts and written last on success, so outputs without it (a failure, an interruption or a crash) rerun with reason `incomplete_run`.
 
 ### External dataset ingestion
 

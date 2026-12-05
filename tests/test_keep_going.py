@@ -67,7 +67,7 @@ def test_keep_going_runs_independent_branch(tmp_path):
 def test_keep_going_downstream_of_failure_is_blocked(tmp_path, caplog):
     """A call below a failure is blocked: never run, never reported, and counted.
 
-    It did not fail itself, so it gets no report event and no `.rip/state`;
+    It did not fail itself, so it gets no report event and no commit record;
     the run summary counts it separately from the failure that blocked it.
     """
     dag, P = two_branch_dag(tmp_path)
@@ -79,7 +79,7 @@ def test_keep_going_downstream_of_failure_is_blocked(tmp_path, caplog):
     assert report[P.c.rule_call.relative_path.as_posix()].state == "failed"
     assert P.d.rule_call.relative_path.as_posix() not in report
     assert not P.d.path.exists()
-    assert not P.d.rule_call.state_file.exists()
+    assert not P.d.rule_call.is_committed
     assert "1 failed, 1 blocked" in caplog.text
 
 

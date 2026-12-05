@@ -96,7 +96,7 @@ necroflow
 │   ├── keep-going failure mode
 │   ├── fail-fast drains running calls and records them
 │   ├── failed/interrupted state tracking, blocked descendants
-│   ├── compromised-output reruns
+│   ├── incomplete-run reruns
 │   ├── missing-output detection
 │   ├── job logs
 │   ├── execution reports
