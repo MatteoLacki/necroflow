@@ -128,6 +128,32 @@ mapping as `DAG(nodes_dir, resources={"align": {"threads": 8}})`. This policy is
 scoped to that DAG and never mutates module-level rule defaults. It applies to
 existing explicitly declared constraints as well as Resource parameters.
 
+## Command work directories
+
+Commands may use the built-in `{workdir}` placeholder to refer to the call's
+provenance folder: `nodes/{rule}/{provenance_hash}` by default.
+
+```python
+@nf.command
+def compute(input: Input):
+    result = nf.outputs(Result)
+    nf.shell("dosomething --tmp {workdir}/scratch -o {result}")
+    return result
+```
+
+The directory is created before the command runs. Before each attempt, including
+each retry under `repeat`, necroflow deletes the call's declared outputs left over
+from earlier, so a command never finds its own prior output. Other files under
+`{workdir}`, such as scratch subdirectories, are kept: the directory is part of
+the cached result.
+
+Persistent state that changes outside the DAG does not belong in a node workdir. A workdir is a function of its declared inputs, so any identity change gives a fresh empty one; state that must outlive that belongs outside the node store, passed in as a path.
+
+Declared inputs, config values, and outputs may be unused by a command; they
+still participate in identity. Any placeholder in a template must be a declared
+input or output, a command-visible constraint, or a built-in placeholder such as
+`{workdir}`.
+
 ## Reserved names
 
 `threads: Resource[int]` is a resource declaration and is allowed.

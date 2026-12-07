@@ -75,7 +75,7 @@ This document condenses the manuscript arguments into a review-oriented outline.
 
 - The executor runs the required dependency closure for selected targets on a local machine. (`sec:impl:executor`)
 - It respects declared resource requirements and configured capacity, allowing concurrent independent work when resources permit. (`sec:impl:executor`)
-- A multi-output RuleCall is one atomic cache and execution unit, avoiding partial sibling state. (`sec:impl:executor`)
+- A multi-output RuleCall is cached and executed as a single unit, avoiding partial sibling state. (`sec:impl:executor`)
 - The executor can continue independent work after failures and can clean incomplete outputs, supporting iterative local development. (`sec:impl:executor`)
 
 ## 12. Scheduling

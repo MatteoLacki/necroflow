@@ -13,14 +13,20 @@ The hash covers what the call is asked to do, never how the rule does it:
 
 - the rule name and location (`module.qualname` of a decorated function; built-in
   rules are located by their output Node type);
-- every argument by position, defaults filled in, parameter names left out
+- the final value of every argument (passed or defaulted alike), by position,
+  parameter names left out
   (arguments are renamed more often than reordered, so a rename keeps the folder);
 - each parent by its `provenance_hash` and output position.
+
+Each provenance folder keeps a record of its call in `.rip/dependencies.toml`:
+the identity (format, location, provenance hash), the recipe, accumulated config,
+declared outputs, parents, and the content hash of each parent as consumed
+(`consumed_hash`). It is written only when the call succeeds.
 
 How the rule runs is its **recipe**: the unfilled template (or a built-in's
 recipe identity), the parameter names in order, the shell path, and the
 container policy of container-capable rules. The recipe is stored as text in
-`.rip/dependencies.toml` and compared on the next run. A different recipe makes
+that record and compared on the next run. A different recipe makes
 the call STALE with reason `recipe_changed`: it reruns in its existing
 provenance folder, and the log notes that the structure of the call changed,
 listing each changed field. Its children rerun only if the rebuilt outputs'
@@ -31,8 +37,14 @@ it. `node.provenance_hash` and `node.relative_path` expose these values; the rul
 `location` attribute holds its location. Constraints and `repeat` remain excluded
 from the hash.
 
-Changing a default moves the calls that omit it to a new folder, and renaming a
-rule or moving it to another module moves all its calls; old folders stay until
+The provenance hash canonically supports ordinary scalar values,
+paths, dates/times, sequences, string-keyed mappings, and sets. Unsupported
+custom objects fail with a diagnostic identifying the config field.
+Fingerprint policy is framework-owned; custom fingerprint providers and the
+`.fingerprint` job key are not supported.
+
+Renaming a rule or moving it to another module moves all its calls to new
+folders; old folders stay until
 removed (see [Cleaning the node store](cli.md#cleaning-the-node-store)). Two
 branches sharing one `nodes/` directory that define a rule differently write to
 the same folders and may overwrite each other's results.
@@ -125,32 +137,6 @@ one that answers wins:
 | Switch hasher (`blake3` → `sha256`) | cached | **runs** | B's `consumed_hash` is tagged `blake3` (`consumed_hash_other_hasher`). Afterwards `text.txt` has a new `sha256` hash stored. |
 | `explain` after editing `text.txt` | cached | undecided | `explain` may not read whole files, and `.stat` mismatches, so it can't tell (`parent_hash_unchecked`). A real run or `--dry-run` settles it. |
 
-## Command work directories
-
-Commands may use the built-in `{workdir}` placeholder to refer to the call's
-provenance folder: `nodes/{rule}/{provenance_hash}` by default.
-
-```python
-@command
-def compute(input: Input):
-    result = outputs(Result)
-    shell('dosomething --tmp {workdir}/scratch -o {result}')
-    return result
-```
-
-The `{workdir}` directory is created before the command runs. Before each command attempt — including a replay into an existing directory, and each retry under `repeat` — necroflow deletes any of the call's declared outputs left over from a previous attempt or run, so a command never finds its own prior output already there. Other files written under `{workdir}` (e.g. scratch subdirectories) are untouched and kept by default, because the directory is part of the cached rule-call result. The name `workdir` is reserved for this built-in placeholder and cannot be used as an input or output name.
-
-Declared inputs, config values, and outputs may be unused by a command; they
-still participate in identity. Any static-template placeholder that does
-appear must be a declared input/output, a command-visible constraint, or a
-built-in placeholder such as `{workdir}`.
-
-The provenance hash canonically supports ordinary scalar values,
-paths, dates/times, sequences, string-keyed mappings, and sets. Unsupported
-custom objects fail with a diagnostic identifying the config field.
-Fingerprint policy is framework-owned; custom fingerprint providers and the
-`.fingerprint` job key are not supported.
-
 ## Custom invalidation
 
 A `Node` may define an optional `invalidator` callback next to `filename`. The callback receives the concrete `Node` and must return a stable string token. Necroflow stores that token under the node's `.rip/` metadata after a successful run and marks the node `STALE` if the token is missing or changes later.
@@ -171,9 +157,9 @@ Use this for external dependencies that should invalidate a cached node without 
 
 Invalidators are evaluated when the owning RuleCall becomes classifiable. After success, necroflow recomputes and stores tokens for every declared output.
 
-## Atomic cache policy
+## The rule call is the cache unit
 
-A RuleCall is the cache unit. Requesting any co-output activates, validates, hashes, retains, reports, and cleans every declared output together. Only requested Nodes are copied into visible `results/`.
+Requesting any co-output of a call activates, validates, hashes, retains, reports, and cleans every declared output together. Only requested Nodes are copied into visible `results/`.
 
 After success, each consumer records `consumed_hash` for every parent Node in `dependencies.toml`; a missing or malformed one is stale. Rebuilding a call does not by itself rerun its descendants, whatever caused the rebuild: a descendant with no reason of its own to run waits until the parent settles, then compares the parent's new bytes with its recorded hash.
 
@@ -184,10 +170,6 @@ Output bytes are hashed by a pluggable hasher: BLAKE3 by default, `sha256` built
 Hashing uses threads without oversubscribing: a call's outputs are hashed with that call's own `threads` resource, which it still holds while being completed; hashes taken while planning, before anything runs, and when copying results, after everything has finished, use the full `-c` cap; parents rehashed mid-run use only the threads no running call holds. BLAKE3 splits each file across those threads; `sha256` ignores them.
 
 Current hashes use `.rip/{filename}.hash` as a fast path. The stored digest is trusted only while the output's stat signature (size, mtime, ctime, and inode of the output and every entry below it) equals the one recorded in `.rip/{filename}.stat`; otherwise current bytes are hashed. Hashes are memoized during one invocation. Real runs and dry runs, which hold the node-store lock, write such a fresh digest back unless the output changed while it was hashed, so an edited parent is read once rather than on every run. Edits that restore an old mtime are still detected, because ctime cannot be set by user tools.
-
-Persistent state that changes outside the DAG does not belong in a node workdir. A workdir is a function of its declared inputs, so any identity change gives a fresh empty one; state that must outlive that belongs outside the node store, passed in as a path.
-
-`.rip/dependencies.toml` stores the identity (format, location, provenance hash), the recipe, accumulated config, declared outputs, canonical parents, and `consumed_hash` values.
 
 ## External dataset ingestion
 

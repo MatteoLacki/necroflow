@@ -29,7 +29,7 @@ Requesting any output Node activates its complete RuleCall. Every declared outpu
 - is hashed and retained in the node store;
 - is deleted only with the complete call workdir.
 
-Only explicitly requested Nodes are copied into `results/`. This separates atomic cache ownership from user-visible result selection.
+Only explicitly requested Nodes are copied into `results/`. This separates whole-call caching from user-visible result selection.
 
 If any declared output is missing, the whole call is `MISSING`. Exit zero with any declared output absent is failure.
 
