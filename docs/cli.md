@@ -2,6 +2,16 @@
 
 [Previous: Caching](caching.md) | [README](../README.md) | [Next: Job TOML and Parameter Grids](job-toml.md)
 
+## Project scaffolding
+
+Create a starter workflow with:
+
+```bash
+necroflow init my-workflow
+```
+
+The command copies the canonical template into `my-workflow`. It refuses to write into a non-empty directory unless `--force` is passed.
+
 ## Command-line interface
 
 necroflow ships a `necroflow` command. Each positional argument is a **job
@@ -135,16 +145,6 @@ workflow, job TOML, inspection/run commands, and cache troubleshooting. Works
 outside a source checkout and does not load workflows or create files.
 The source is [SKILL.md](../src/necroflow/skills/use-necroflow/SKILL.md).
 
-## Project scaffolding
-
-Create a starter workflow with:
-
-```bash
-necroflow init my-workflow
-```
-
-The command copies the canonical template into `my-workflow`. It refuses to write into a non-empty directory unless `--force` is passed.
-
 ## Introspection commands
 
 Render a DAG without running jobs:
@@ -176,7 +176,7 @@ necroflow provenance --json nodes/rule/provenance_hash/file
 
 ### Cleaning the node store
 
-There is no garbage-collection command. The node store is a cache, so deleting
+The node store is a cache, so deleting
 from it is always safe; the only cost is recomputing what is still needed.
 
 ```bash
