@@ -73,6 +73,33 @@ def broken(fastq: Fastq, level):
 # TypeError: rule 'broken': inputs missing type annotations: ['level']
 ```
 
+## Declaring rule outputs
+
+Bind every output to a real local name:
+
+```python
+import necroflow as nf
+
+class Bam(nf.Node):
+    filename = "aligned.bam"
+
+class Log(nf.Node):
+    filename = "align.log"
+
+@nf.command
+def align(reads: str):
+    bam, log = nf.outputs(Bam, Log)
+    nf.shell('aligner {reads} > {bam} 2> {log}')
+    return bam, log
+```
+
+`@command` executes the body and requires a registered shell. After an optional
+docstring it contains one or more top-level `name = outputs(ConcreteNode)`
+assignments (or `a, b = outputs(A, B)` for multiple artifacts) and a final return of each declared name exactly once. The return order
+defines the rule call's single-node or tuple shape. This is ordinary valid Python, so
+linters understand that the names are bound and type checkers can preserve the return
+shape through pipeline assignments.
+
 ## Inline commands and resources
 
 A rule can keep its command inside its declaration:
@@ -446,21 +473,53 @@ List and tuple artifact inputs support three forms. Order and duplicate inputs a
 | `{files:flag=-f}` | `-f file0 -f file1` | Each flag/path separately |
 | `{files:sep=,}` | `file0,file1` | Join raw paths, then quote the whole argument |
 
-Use `shell("analyse {files:flag=-f} > {report}")` for repeated flags, or
-`shell("analyse --files {files:sep=,} > {report}")` for a delimited value.
+```python
+class InputFile(nf.Node):
+    filename = "input.txt"
+
+class Report(nf.Node):
+    filename = "report.txt"
+
+@nf.command
+def analyse_files(files: list[InputFile]):
+    report = nf.outputs(Report)
+    if not files:
+        raise ValueError("at least one input is required")
+    nf.shell("analyse {files:flag=-f} > {report}")
+    return report
+
+@nf.workflow
+def analysis(P, config):
+    inputs = [nf.symlink(InputFile, path) for path in config["paths"]]
+    P.report = analyse_files(inputs)
+```
+
+With three paths the shell runs `analyse -f file0 -f file1 -f file2 > report.txt`
+(full node paths in practice). Other tools want other conventions:
+
+```python
+nf.shell("analyse --files {files:sep=,} > {report}")
+# analyse --files file0,file1,file2 > report.txt
+
+nf.shell("analyse -f {files} > {report}")
+# analyse -f file0 file1 file2 > report.txt
+
+nf.shell(f"analyse {options} {{files:flag=-f}} > {{report}}")
+# in an f-string, double the braces that are for necroflow
+```
+
 The program must accept the chosen command-line convention. `flag=` and `sep=`
 are mutually exclusive, nonempty options; unknown collection formats are errors.
 Empty collections emit no arguments for the default/flag forms and one empty argument
 for `sep=`. Reject empty inputs in the declaration if the tool requires files.
 A path containing the separator is ambiguous to the tool's list parser; shell
 quoting preserves argument boundaries but cannot escape its internal format.
-In f-strings, double the outer braces: `f"analyse {options} {{files:flag=-f}}"`.
 
 ## Declaring programs with `{tool:NAME}`
 
-Write `{tool:NAME}` where a command starts a program. It renders as the
-plain program name and also tells `run --preflight` to check that the
-program is installed:
+**Tagging programs is optional.** Commands work without it. Writing `{tool:NAME}`
+where a command starts a program renders as the plain program name, and also
+tells `run --preflight` to check that the program is installed:
 
 ```python
 @command
@@ -472,16 +531,61 @@ def sort_bam(bam: Bam):
 
 Tag every program in a pipe to have each one checked:
 `"{tool:samtools} view {bam} | {tool:gzip} > {out}"`. A name containing `/`
-is checked as an executable file. Tags are optional: untagged programs are
-simply not checked. Only the template a call actually registered is checked, so a
+is checked as an executable file. Untagged programs are simply not checked. Only the template a call actually registered is checked, so a
 program in an `if` branch that did not run is not required.
 
-## Building commands in Python
+## Plain Python in commands and workflows
 
-Use ordinary Python inside the declaration. Inputs and outputs remain typed
-artifacts; use `.path` or `.quoted_path()` when constructing explicit paths.
-Nested helpers are allowed. Register the resulting shell template exactly once
-with `shell(...)`. Prefer placeholders for values needing shell quoting.
+### Building commands
+
+Use ordinary Python inside the declaration: conditions, lists, helper functions.
+Prefer placeholders for values needing shell quoting.
+
+```python
+def read_group(sample: str) -> str:
+    return "-R {sample}" if sample else ""      # still a placeholder, still quoted
+
+@nf.command
+def align(fastq: Fastq, sample: str = "", sensitive: bool = False):
+    bam = nf.outputs(Bam)
+    options = ["--sensitive"] if sensitive else []
+    options.append(read_group(sample))
+    nf.shell(f"aligner {' '.join(options)} {{fastq}} > {{bam}}")
+    return bam
+```
+
+Inputs and outputs are typed artifacts. To build a path from one, use `.path` and
+quote the result yourself:
+
+```python
+@nf.command
+def index(bam: Bam):
+    done = nf.outputs(Done)
+    prefix = shlex.quote(f"{bam.path}.idx")
+    nf.shell(f"indexer --prefix {prefix} && touch {{done}}")
+    return done
+```
+
+Register the finished template with `nf.shell(...)` exactly once; a second call
+raises `ValueError: exactly one shell is allowed per command invocation`.
+
+### Conditional pipelines
+
+Workflow functions are plain Python, so `if/else` branching on config values works naturally:
+
+```python
+@nf.workflow
+def my_pipeline(P: nf.Pipeline, config: dict) -> None:
+    P.a = align(path=config["path"], ref=config["ref"])
+    if config["call_variants"]:
+        P.result = call_snps(P.a)
+    else:
+        P.result = count_reads(P.a)
+```
+
+The branching config value (`config["call_variants"]`) does not need to be passed to any node. The rule name already encodes which branch was taken in the fingerprint, so `call_snps` and `count_reads` always produce distinct output paths regardless.
+
+Two pipelines sharing the same upstream config (e.g. same `path` and `ref`) will reuse the `align` output — recognised as a cache hit — even if they take different branches downstream.
 
 ## Docker execution
 
@@ -535,53 +639,6 @@ a writable bind of the call workdir used as `--workdir`, and
 `--entrypoint=/bin/sh`. Plain config values never create mounts. Directory inputs
 containing symlinks that point outside the directory are unsupported. Paths
 containing `,`, `"`, or newlines are rejected.
-
-## Declaring rule outputs
-
-Import `outputs` and `shell` with the decorator and bind every output to a real local name:
-
-```python
-from necroflow import Node, command, outputs, shell
-
-class Bam(Node):
-    filename = "aligned.bam"
-
-class Log(Node):
-    filename = "align.log"
-
-@command
-def align(reads: str):
-    bam, log = outputs(Bam, Log)
-    shell('aligner {reads} > {bam} 2> {log}')
-    return bam, log
-```
-
-`@command` executes the body and requires a registered shell. After an optional
-docstring it contains one or more top-level `name = outputs(ConcreteNode)`
-assignments (or `a, b = outputs(A, B)` for multiple artifacts) and a final return of each declared name exactly once. The return order
-defines the rule call's single-node or tuple shape. This is ordinary valid Python, so
-linters understand that the names are bound and type checkers can preserve the return
-shape through pipeline assignments.
-
-## Conditional pipelines
-
-Workflow functions are plain Python, so `if/else` branching on config values works naturally:
-
-```python
-from necroflow import workflow
-
-@workflow
-def my_pipeline(P: Pipeline, config) -> None:
-    P.a = align(path=config.path, ref=config.ref)
-    if config.call_variants:
-        P.result = call_snps(P.a)
-    else:
-        P.result = count_reads(P.a)
-```
-
-The branching config value (`config.call_variants`) does not need to be passed to any node. The rule name already encodes which branch was taken in the fingerprint, so `call_snps` and `count_reads` always produce distinct output paths regardless.
-
-Two pipelines sharing the same upstream config (e.g. same `path` and `ref`) will reuse the `align` output — recognised as a cache hit — even if they take different branches downstream.
 
 ## Local variables and Pipeline labels
 
