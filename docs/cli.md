@@ -73,6 +73,11 @@ necroflow outputs --shellpath /bin/bash job.toml
 
 Explicit shell paths affect node hashes for string commands, so `outputs --shellpath PATH` reports the same paths that `run --shellpath PATH` will produce.
 
+`--shellpath` applies to every command rule in the pipeline. If only one rule
+needs a particular shell, call that shell from the rule's command instead,
+e.g. `bash -c 'set -o pipefail; ...'`, or run a script with a
+`#!/usr/bin/env bash` shebang. The rest of the pipeline keeps the default shell.
+
 ## Preflight
 
 `necroflow --preflight job.toml` builds the job and plans it like `explain`
