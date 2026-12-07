@@ -215,8 +215,6 @@ necroflow explain --json job.toml
 
 `explain` never reads whole outputs and never writes the node store. When a parent was edited after its hash was stored, its consumer is reported as `state = "undecided"` with reason `parent_hash_unchecked`, and descendants get reason `parent_undecided`. Run `necroflow run --dry-run` to settle them: it hashes the parent and stores the digest.
 
-[Previous: Caching](caching.md) | [README](../README.md) | [Next: Job TOML and Parameter Grids](job-toml.md)
-
 ## Resource files
 
 ```bash
@@ -251,3 +249,5 @@ executed, which may differ after a cache hit under a new resource policy.
 Python users pass a mapping to `DAG(..., resources=...)`; `run()` validates that all
 override rule names matched the compiled DAG. Recompile into a new DAG to change
 file policy; thread-cap binding is refreshed on each execution.
+
+[Previous: Caching](caching.md) | [README](../README.md) | [Next: Job TOML and Parameter Grids](job-toml.md)

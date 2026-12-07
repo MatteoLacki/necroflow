@@ -734,8 +734,6 @@ P.finish()
 dag.require(P.sinks())
 ```
 
-[Previous: Config Validation](config-validation.md) | [README](../README.md) | [Next: Command-Call Lifecycle](rule-call-lifecycle.md)
-
 ## Command declaration class
 
 `Command` is the declaration class returned by `@command`,
@@ -768,3 +766,5 @@ command result when precise typing matters.
 Outputs are instances of their declared subclasses. Executable declarations use
 a source-based construction recipe. Return
 annotations do not replace explicit `outputs(...)` declarations.
+
+[Previous: Config Validation](config-validation.md) | [README](../README.md) | [Next: Command-Call Lifecycle](rule-call-lifecycle.md)

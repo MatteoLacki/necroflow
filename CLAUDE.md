@@ -68,6 +68,12 @@ Skills under `.claude/skills/` are available to Claude Code; other agents read
 those markdown files directly. The usage skill links to the packaged original.
 `AGENTS.md` is a symlink to this file; keep one entry point for all agents.
 
+**Keep the page structure of `docs/` fixed:** title, navigation line
+(`Previous | README | Next`), content, and the same navigation line as the last
+line. New sections go above the bottom navigation, never after it. A new page
+joins the Previous/Next chain and the README's Manual list. `agent-internals.md`
+and `paper-arguments.md` are outside the chain and carry no navigation.
+
 **Keep the lifecycle document synchronized with pipeline internals.** Changes to
 Pipeline/DAG construction, rule-call compilation, identity/path derivation,
 interning, labels, requests, or execution handoff must
