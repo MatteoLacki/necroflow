@@ -177,8 +177,23 @@ interpolate the local `options` value while preserving `{reads}` for necroflow.
 Ordinary strings need only single braces: `"tool {reads}"`.
 Literal shell braces must be doubled in the returned template; for example,
 `"awk '{{print $1}}' {reads} > {bam}"`. Inside an f-string those literal braces
-need four braces in source. shell variables such as `$HOME` need no escaping;
+need four braces in source. Shell variables such as `$HOME` need no escaping;
 write `${{HOME}}` when using shell's braced form in an ordinary template.
+
+```python
+# ordinary string: double the braces that belong to awk
+nf.shell("awk '{{print $1}}' {reads} > {out}")
+# shell runs: awk '{print $1}' <reads> > <out>
+
+# f-string: Python halves the braces once, necroflow halves them again
+column = 2
+nf.shell(f"awk '{{{{print ${column}}}}}' {{reads}} > {{out}}")
+# shell runs: awk '{print $2}' <reads> > <out>
+
+# shell variables: plain form as is, braced form doubled
+nf.shell("echo $HOME ${{HOME}}_backup > {out}")
+# shell runs: echo $HOME ${HOME}_backup > <out>
+```
 
 Keep dynamic arguments as placeholders so necroflow can quote them. Values
 already interpolated by Python cannot be automatically quoted afterward, and
@@ -186,11 +201,22 @@ any literal braces they contain must be escaped before template rendering.
 Expansion happens once: braces inside substituted paths or config values stay
 literal. shell templates use the existing renderer without a second interpolation pass.
 
+```python
+# good: placeholder, quoted by necroflow
+nf.shell("printf '%s\\n' {label} > {out}")
+# label="my sample {x}" writes one line: my sample {x}
+
+# bad: Python pastes the value in, unquoted
+nf.shell(f"printf '%s\\n' {label} > {{out}}")
+# label="my sample" writes two lines: my, sample
+# label="a{x}" fails: ValueError: ... unknown placeholders: ['x']
+```
+
 
 `Resource[T]` marks a scheduler quantity, not a scalar setting. It requires a
 positive default and can be overridden by keyword, e.g. `align(P, reads, threads=8)`.
-Resources are excluded from both rule and provenance hashes. Ordinary settings
-remain hashed. The annotation is an `Annotated` alias, so static analyzers see an
+Resources are excluded from the provenance hash. Ordinary settings
+remain hashed. The annotation is an `Annotated` alias, so static analyzers see the
 declared type rather than a wrapper. Supported types are `int`, `float`, and
 `str` (numeric/unit strings). Quantities must be finite and positive; threads
 require integers. Float resources support fractional scheduler caps.
@@ -205,6 +231,31 @@ Resource requests are attached to each call. New Resource declarations with
 conflicting requests for the same canonical call raise a compilation error;
 a common resource-file override can resolve the conflict. Decorator keyword constraints
 retain their previous first-declaration deduplication behavior.
+
+```python
+@nf.command
+def align(
+    reads: Fastq,
+    threads: nf.Resource[int] = 4,
+    ram: nf.Resource[int] = nf.memory_bytes("16G"),   # 16000000000; "16Gi" is 17179869184
+    gpu: nf.Resource[float] = 0.5,                    # fractional caps are fine
+):
+    bam = nf.outputs(Bam)
+    nf.shell("aligner -t {threads} -m {ram} {reads} > {bam}")
+    return bam
+```
+
+```python
+P.a = align(P.reads_a, threads=8)    # override by keyword; folder as with 4
+P.b = align(P.reads_b, ram="32G")    # unit strings work too
+
+align(P.reads_a, threads=4)
+# ValueError: conflicting resource requests (same call as P.a, which asked for 8)
+align(P.reads_c, threads=0)
+# ValueError: resource 'threads' must be positive, got 0
+align(P.reads_c, threads="all")
+# ValueError: executable commands require concrete threads; replace 'all' with an integer
+```
 
 Use `--resources workstation.toml` to override declared resources automatically;
 see [resource files](cli.md#resource-files). Python callers can supply the same
@@ -231,7 +282,18 @@ from earlier, so a command never finds its own prior output. Other files under
 `{workdir}`, such as scratch subdirectories, are kept: the directory is part of
 the cached result.
 
-Persistent state that changes outside the DAG does not belong in a node workdir. A workdir is a function of its declared inputs, so any identity change gives a fresh empty one; state that must outlive that belongs outside the node store, passed in as a path.
+Don't keep anything you want to reuse later, such as a download cache, in
+`{workdir}`: change an argument and the call gets a new, empty folder. Keep it
+outside `nodes/` and pass its path as an argument. Only the path string is hashed,
+so its contents should affect speed, never results.
+
+```python
+@nf.command
+def fetch(ids: Ids, cache_dir: str):
+    table = nf.outputs(Table)
+    nf.shell("fetch --cache {cache_dir} {ids} -o {table}")
+    return table
+```
 
 Declared inputs, config values, and outputs may be unused by a command; they
 still participate in identity. Any placeholder in a template must be a declared
