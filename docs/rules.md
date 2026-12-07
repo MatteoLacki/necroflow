@@ -3,10 +3,7 @@
 [Previous: Config Validation](config-validation.md) | [README](../README.md) | [Next: Command-Call Lifecycle](rule-call-lifecycle.md)
 
 Use executable `@command` declarations with `outputs(...)` and `shell(...)` in
-the body. `@command(template)`, `@command(callback)`, the generic command
-factory, direct `Command(...)` construction, and the `Rule` alias have been
-removed. `CommandArgs` is removed too. Move old template text or callback logic
-into the declaration body and register its template with `shell(...)`.
+the body.
 
 ```python
 from necroflow import Resource, command, outputs, shell
@@ -738,8 +735,7 @@ dag.require(P.sinks())
 `Command` is the declaration class returned by `@command`,
 `text_file_rule(...)`, and `symlink_file_rule(...)`. It is available as `from necroflow import Command`.
 Calling a Command compiles output Nodes; `RuleCall` remains the invocation/execution
-object. Use `Command` for type checks, not direct construction. The `Rule` alias
-and generic factory are removed.
+object. Use `Command` for type checks, not direct construction.
 
 ## Generic output typing
 

@@ -261,14 +261,12 @@ Artifact arguments stay typed; .path is available without implying file existenc
 Inspection also executes bodies: prints go to the Python process, not subprocess
 logs. Helper, global, and environment state matter only through the built template.
 
-The generic command factory, template/callback decorators, direct public
-Command construction, Rule alias, and CommandArgs are removed. Built-in text/symlink
-rules keep private construction and are located by their output Node type.
+Built-in text/symlink rules keep private construction and are located by their output Node type.
 
 External-file ingestion uses `symlink(Type, path)` in workflows or
-`symlink(Type, path, pipeline=P)` directly. `@symlink_file` is removed; see
+`symlink(Type, path, pipeline=P)` directly. See
 `docs/rules.md` and `docs/caching.md` for generated identity and content tracking.
 
 Text artifacts use `text_file(Type, text)` in workflows, or explicit `pipeline=P`,
-with optional `encoding="utf-8"`. `@text_file` is removed. The generated typed
+with optional `encoding="utf-8"`. The generated typed
 artifact uses the existing text materializer; see `docs/generated-config-files.md`.

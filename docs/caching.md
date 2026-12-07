@@ -205,8 +205,6 @@ an ordinary `symlink_Mzml` rule with output name `file`; it creates the link onl
 during execution. Type identity and path determine its provenance folder, so aliases,
 subpipeline prefixes, and equivalent workflows share one call within a DAG.
 Use `symlink_file_rule(name, Type)` when an explicit rule name is needed.
-The old `@symlink_file` decorator has been removed; migrating to the generated
-rule changes provenance folders when the old rule had a different identity.
 
 `$(realpath ...)` resolves to an absolute path so the symlink survives if the
 working directory changes; see `examples/sage_recal/pipeline.py` for a

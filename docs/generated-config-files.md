@@ -120,10 +120,6 @@ normal cached Node. Like `symlink`, it uses the active workflow or an explicit
 no file is written until execution. Repeated equivalent calls deduplicate regardless
 of labels or call sites.
 
-The old `@text_file` decorator is removed: retain the Node subclass, delete the
-writer declaration, and replace `write_config(text=value)` with
-`nf.text_file(Config, value)`. Generated rule names change to `text_file_<TypeName>`,
-so migrating old declarations changes cache paths.
 `text_file_rule(name, output, input_name="text")` remains available for explicitly
 named rules.
 The text value enters the provenance hash as an argument, and the built-in writer

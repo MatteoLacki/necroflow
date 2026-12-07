@@ -130,8 +130,7 @@ receive typed Nodes or unchanged plain values. Mixed variadic element unions rem
 
 `@command` parses a typed declaration with a fixed `outputs(...)` prefix,
 ordinary Python logic, exactly one `shell(template)` registration, and a final
-return of its output artifacts. Generic factories, template/callback decorators,
-direct public `Command(...)` construction, `Rule`, and `CommandArgs` are removed.
+return of its output artifacts.
 The body runs during graph construction. Templates use shell-quoted placeholders.
 
 Every canonical rule invocation owns one shared `RuleCall`; co-outputs share

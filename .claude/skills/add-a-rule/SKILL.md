@@ -78,8 +78,8 @@ def build(P, config):
     P.config = nf.text_file(SageConfig, config["sage_config"])
 ```
 
-Outside workflows, use `symlink(Fastq, path, pipeline=P)`. The old
-`@symlink_file` decorator is removed. `symlink_file_rule(...)` supports explicit
+Outside workflows, use `symlink(Fastq, path, pipeline=P)`.
+`symlink_file_rule(...)` supports explicit
 rule/input/output names; `text_file_rule(name, Type, encoding="utf-16")` supports
 non-default text encodings. Text content
 participates in normal config hashing; neither built-in needs a user shell command.

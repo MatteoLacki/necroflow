@@ -878,9 +878,7 @@ Inspection also executes bodies: prints go to the Python process, not subprocess
 logs. Helper, global, and environment state matter only through the template the
 body builds.
 
-The generic command factory, template/callback decorators, direct public
-Command construction, Rule alias, and CommandArgs are removed. Built-in text/symlink
-rules keep private construction; their recipe is a versioned writer identity
+Built-in text/symlink rules keep private construction; their recipe is a versioned writer identity
 (text files) or their shell template (symlinks).
 
 Variadic shell placeholders preserve tuple order and duplicates. `{files}` emits
@@ -901,7 +899,7 @@ shared call. No global rule registry or label-derived identity is introduced.
 Construction, owner validation, registering, resource policy, and execution follow
 the normal Command lifecycle. The helper creates no files during construction;
 the shell command creates the symlink during execution, retaining consumed-hash
-tracking of external contents. The former `@symlink_file` decorator is removed.
+tracking of external contents.
 
 List artifact inputs use list[Node] contracts alongside tuple[Node, ...]. Validate
 the declared container and element types; copy caller-owned lists before running
@@ -930,7 +928,6 @@ recipe, so changing it rewrites the file in place. Identical calls share one Nod
 views. Construction creates no files; the existing Python writer writes
 text during execution. Owner validation, construction boundaries, resource policy,
 and execution follow the normal Command lifecycle. No registry or label-derived
-identity is introduced. The former `@text_file` decorator is removed; migrating
-its named declarations changes rule names and therefore cached artifact paths.
+identity is introduced.
 
 [Previous: Rules and Typed Outputs](rules.md) | [README](../README.md) | [Next: Generated Config Files](generated-config-files.md)
