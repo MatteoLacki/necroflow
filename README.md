@@ -196,6 +196,6 @@ or copy it with `necroflow init my-workflow`.
 
 Inline commands and machine-specific resource files are supported:
 `necroflow run --resources workstation.toml job.toml`. See
-[inline declarations](docs/rules.md#inline-commands-and-resources) and
+[resource declarations](docs/rules.md#resources) and
 [resource files](docs/cli.md#resource-files). Resource parameters stay outside
 node identity; legacy command declarations remain supported.
