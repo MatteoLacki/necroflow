@@ -189,7 +189,20 @@ rm -rf nodes/old_rule/   # results of a rule you renamed, moved, or removed
 - Old result snapshots (`results/<job>/<UTC time>/`) are never removed
   automatically; `rm -r` the ones you no longer need, but not the one `latest`
   points to.
-- `--autoclean` removes intermediate provenance folders during a run.
+
+To drop only the intermediate results, no `rm` is needed: run the pipeline again
+with `--autoclean`. It works even when everything is already cached, so you can
+decide after the fact:
+
+```bash
+necroflow run job.toml               # keeps everything
+necroflow run --autoclean job.toml   # runs nothing, removes intermediates
+# clean  nodes/make_text/0ab0e676…
+# done: 2 skipped (up-to-date), 1 cleaned
+```
+
+A later run without it rebuilds a removed intermediate, since its folder is
+missing; consumers stay cached if the bytes match.
 
 Run preflight checks without executing rules:
 

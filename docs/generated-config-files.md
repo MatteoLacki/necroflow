@@ -118,7 +118,8 @@ P.sage_out, P.run_info = run_sage(P.spectra, P.fasta, P.sage_config)
 normal cached Node. Like `symlink`, it uses the active workflow or an explicit
 `pipeline=P`. The Node subclass supplies the filename. Serialization stays explicit;
 no file is written until execution. Repeated equivalent calls deduplicate regardless
-of labels or call sites.
+of labels or call sites. The encoding is part of the writer's recipe, so
+changing it rewrites the file in place.
 
 `text_file_rule(name, output, input_name="text")` remains available for explicitly
 named rules.

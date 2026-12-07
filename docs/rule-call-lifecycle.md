@@ -284,6 +284,19 @@ declaration order and each tuple’s element order. Mixed plain values never ent
 mappings in declaration order: Nodes become paths, while plain values remain
 unchanged in the template's input mapping.
 
+List artifact inputs use `list[Node]` contracts alongside `tuple[Node, ...]`. Validate
+the declared container and element types; copy caller-owned lists before running
+the body and snapshot their dependencies into plain tuples before hashing.
+Executable bodies receive lists for list annotations. Parent grouping and shell expansion operate on immutable tuple snapshots. List contract type names
+include their element types; existing tuple identity encodings are unchanged.
+
+A `VAR_POSITIONAL` parameter annotated with a Node type (or Node-only union) is
+analysed as one tuple dependency group; its original signature remains intact.
+Binding collects `*arguments` into that tuple, and `BoundArguments` expands it again
+when executing the declaration. Scalar/resource parameters after it are keyword-only.
+Annotated per-element Node types may carry `Many` bounds for the whole group.
+Non-Node varargs and `VAR_KEYWORD` declarations are rejected at decoration time.
+
 ## 5. A candidate RuleCall receives its provenance hash
 
 One candidate `RuleCall` represents the invocation and all of its co-outputs:
@@ -348,7 +361,7 @@ How the rule runs is its **recipe**, compared at run time instead of hashed: the
 unfilled template (or a built-in's recipe identity), the parameter names in
 order, the shell path, and the container policy of container-capable rules
 (`Command.container_capable`: a `{name}:` template prefix naming a `Docker`
-input, or an executable declaration with a `Docker` input). Section 13 covers
+input, or an executable declaration with a `Docker` input). Section 14 covers
 how a changed recipe reruns a call in its existing folder. The parameter names
 catch a reordered signature: swapping two parameters keeps every argument in
 its position, and so the provenance hash, while each placeholder now receives
@@ -459,265 +472,7 @@ command write as many files into it as it needs.
 Inputs retain their parent calls' paths, so matching basenames across distinct
 workdirs are valid; inputs are not automatically copied into the consumer's workdir.
 
-## 7. The DAG registers the RuleCall, or reuses an identical one
-
-The DAG is a dictionary that holds one RuleCall per provenance folder:
-
-```python
-dag.calls: dict[Path, RuleCall]
-```
-
-The lookup key is `call.relative_path`, which contains the rule name and full
-provenance hash.
-
-If no call exists, the DAG registers the candidate and all of its outputs.
-If the key already exists, the DAG returns the existing RuleCall and its
-existing Node objects. Two calls at one path come from rules with the same
-name and location; if they declare different outputs or run different
-recipes, registering raises `ValueError` naming the rule, so one of them must
-be renamed. Registering also raises `ValueError`
-when an identical call carries different resource requests (for rules with
-resource defaults) or when an output path is already registered.
-
-Consequently, identical calls through differently prefixed views—or through
-different root Pipelines sharing a DAG—return identical objects during workflow
-evaluation:
-
-```python
-first = P.subpipeline("aliases/first")
-second = P.subpipeline("aliases/second")
-first.fastq = symlink(Fastq, "shared.fastq.gz", pipeline=first)
-second.fastq = symlink(Fastq, "shared.fastq.gz", pipeline=second)
-
-assert first.fastq is second.fastq
-```
-
-The provenance hash is computed for each candidate and supplies the lookup
-key. The two labels differ, but prefixes never enter the hash.
-Executable bodies run during construction, before the call is registered, including on cache hits.
-The shell command runs only when execution is required.
-
-## 8. The rule returns the shared Node values
-
-A single-output rule returns one Node. A multi-output rule returns its declared
-named-tuple shape. Co-outputs share the one RuleCall, the provenance hash,
-workdir, command text, and execution.
-
-At return time:
-
-```python
-node.rule_call
-node.provenance_hash
-node.relative_path
-node.path
-```
-
-are final.
-
-Nodes support `set(nodes)` and dictionary keys. Equality and Python hashing use
-`node.relative_path`: rule name, provenance hash, and output filename. Identical
-outputs compare equal across DAGs and node-store roots; co-outputs remain distinct
-despite sharing a provenance hash. Labels, descriptions, and runtime state do not
-affect equality or hashing. Address fields must not be reassigned after creation.
-
-## 9. Assignment creates Pipeline-local labels
-
-Attribute and item assignment share one namespace:
-
-```python
-P = Pipeline(dag)                # the root Pipeline
-S = P.subpipeline("samples/A")   # a view of P that adds the prefix "samples/A/"
-node = symlink(Bam, "sample_A.bam", pipeline=S)
-
-S.bam = node                     # records the label "samples/A/bam" in P
-assert S.bam is S["bam"]
-assert S.bam is P["samples/A/bam"]
-```
-
-Assignment records a qualified label in the root Pipeline. Labels are not
-stored on the shared Node because one Node can have different labels in
-different Pipelines.
-
-Several labels in one Pipeline may alias the same Node:
-
-```python
-P["featured_qc"] = P["samples/A/qc/report"]
-P["exports/qc"] = P["samples/A/qc/report"]
-
-assert P["featured_qc"] is P["exports/qc"]
-assert P.labels_for(P["featured_qc"]) == (
-    "samples/A/qc/report",
-    "featured_qc",
-    "exports/qc",
-)
-```
-
-The Pipeline's `nodes` list contains that Node once. Labels cannot be
-overwritten and must refer to Nodes in the same DAG. Item labels may be
-relative POSIX paths:
-
-```python
-cohort_summary = combine_counts(P, sample_counts)
-P["exports/cohort"] = cohort_summary
-assert P["exports/cohort"] is cohort_summary
-```
-
-Each component must be non-empty, non-dot-prefixed, and neither `.` nor `..`;
-absolute paths and repeated or trailing separators are rejected. Encoded
-components are limited to Linux `NAME_MAX` (255 bytes), and the relative label
-plus output filename to Linux `PATH_MAX` (4096 bytes). Assignment also rejects
-result paths where one output would have to be both a file and a directory.
-These checks happen at assignment; labels remain outside both Node hashes.
-
-Subpipeline views apply the same operation after qualifying the local name:
-
-```python
-S = P.subpipeline("samples/A")
-Q = S.subpipeline("qc")
-Q.report = render_qc(Q, Q.metrics)
-
-assert Q.report is S["qc/report"]
-assert Q.report is P["samples/A/qc/report"]
-assert Q.labels == P.labels
-assert Q.nodes == P.nodes
-```
-
-Nested subpipelines compose their relative POSIX prefixes. Prefixes
-are request/result presentation only and never affect rule or provenance
-hashes, so identical calls through different views still end up as one Node.
-External input Nodes are passed explicitly to reusable subworkflows.
-
-## 10. Finishing freezes construction and enables request selection
-
-The workflow mutates its Pipeline and returns `None`. The CLI then calls
-`P.finish()`, which freezes the root and every subpipeline view. Later rule
-calls, label assignments, and subpipeline creation raise `RuntimeError`.
-`finish()` is idempotent on the root; calling it through a view is rejected so
-a nested workflow cannot freeze its caller unexpectedly. The DAG remains open,
-allowing other root Pipelines to compile into the same shared registry.
-
-After finishing, the caller resolves explicit labels or uses the Pipeline's
-sinks and marks those outputs required:
-
-```python
-build_workflow(P, config)
-P.finish()
-dag.require(P.sinks())
-```
-
-Requirements from multiple Pipelines accumulate. Registration and requirement
-selection are separate: registering happens during rule calls; `require()`
-controls which subgraphs execute.
-
-## 11. Execution handoff
-
-`P.finish()` freezes construction. Callers select labels or sinks, then record endpoint Nodes with `dag.require()`.
-Requirements from all root Pipelines sharing the DAG accumulate.
-
-Planning begins inside `dag.run()` under the node-store lock.
-It converts requested Nodes to owning RuleCalls, follows `parent_calls`, and preserves insertion order from `DAG.calls`.
-Requesting one co-output activates the complete RuleCall; only later CLI result copying remains Node-selective.
-
-A call is **active** if a requested output needs it: the call producing it and all
-its ancestors. The rest are inactive. An inactive call that already has a folder on
-disk is an **orphan**: it never runs, and `autoclean` may remove it (see
-[Executor](executor.md#required-closure-and-orphans)).
-
-`planning.plan_execution()` partitions active and orphan RuleCalls, then walks the active calls once in registration order, which is topological by construction.
-A call that will be rebuilt leaves its active descendants open, with reason `parent_will_run`, until it finishes and its bytes can be checked. A descendant is decided at once only when a reason of its own already settles it: missing outputs, forced invalidation, an incomplete last run, or a changed recipe. Verdicts and reasons live in the returned `ExecutionPlan`, never on the RuleCall.
-
-Once every parent call is up to date, each call gets one verdict. The checks run
-in this order and stop at the first that applies:
-
-```text
- outputs missing on disk? ─────────── yes ──► MISSING   (will run)
-        │ no
-        ▼
- any stale reason? ────────────────── yes ──► STALE     (will run)
-   · forced_invalidation
-   · no dependencies.toml: the last attempt never finished  (incomplete_run)
-   · recipe differs from the recorded one  (recipe_changed)
-   · invalidator token changed
-   · dependency metadata missing or mismatched
-   · a parent's consumed_hash is missing, or from another hasher
-   · a parent's bytes differ from its consumed_hash (parent_content_changed)
-        │ no
-        ▼
- a parent hash could not be checked cheaply? ── yes ──► UNDECIDED (explain and dry runs only)
-        │ no
-        ▼
-      UP_TO_DATE   (will not run)
-```
-
-When the verdict is decided depends on the parents:
-
-```text
- all parent calls UP_TO_DATE   ──► run the checks above now, while planning
- some parent call will run:
-     own outputs missing,      ──► MISSING or STALE at once
-     forced, incomplete
-     or recipe changed
-     otherwise                 ──► left open until the parent finishes, then run the
-                                   checks against the parent's new bytes
-```
-
-## 12. Commands remain lazy
-
-A rule call fixes where its outputs will live, but runs nothing:
-
-```python
-S.bam, S.align_log = align(S.fastq, reference)
-
-S.bam.path            # nodes/align/<hash>/aligned.bam: already known
-S.bam.path.exists()   # False: nothing has run
-# No command text yet. It is built on the first attempt, then cached on the call.
-
-dag.run()
-S.bam.path.exists()   # True
-```
-
-The executor's `Execution` object owns each active call's run `Phase`. A call whose parents are all done is settled: an up-to-date verdict makes it done at once, a missing or stale one makes it ready. Default FIFO ordering follows the order RuleCalls were registered. Custom schedulers receive ready calls, remaining (waiting or ready) calls, and available resource capacity. Executor retains dependency gates, resource admission, submission, retries, and state transitions.
-
-For example, after a first complete run, suppose sample `A` now calls `align` with
-`min_quality=30` instead of the default. That changes `align`'s provenance hash,
-and therefore the hashes of everything downstream, so those calls are MISSING.
-Their parents are still cached:
-
-```text
-call                 start      then
-prepare_reference    DONE       (cached, never submitted)
-prepare_annotation   DONE       (cached, never submitted)
-symlink_Fastq        DONE       (cached, never submitted)
-align                READY      → RUNNING → DONE
-collect_metrics      WAITING    → READY → RUNNING → DONE
-render_qc            WAITING    → READY → RUNNING → DONE
-count_reads          WAITING    → READY → RUNNING → DONE
-```
-
-One submission runs one complete RuleCall. Before each attempt, `RuleCall.validate_dependencies()` checks provenance serialization, including nullable config encoding, before the executor clears the call's declared outputs (`RuleCall.clear_outputs()`), so a replay into an existing provenance folder never finds a prior output already there; other files under `{workdir}` are left alone. The default runner is `runners.run_call(call, log_path)`; callable command text is built during provenance validation and cached on the call. Building it also strips a leading `{name}:` Docker prefix; `RuleCall.container` then returns the selected `Docker` value and `run_call` launches it with `docker run`. `runners.attempt` wraps the runner with retries and timestamps and returns an `Outcome`. The runner must produce every declared output.
-
-## 13. Writing results commits the cache state
-
-After provisional success, executor validates all co-outputs and writes dependency metadata (including the call's recipe), output hashes, invalidator tokens, ancestor graph, report, run stats, and finally call-level state. Each parent metadata entry stores the tagged content hash consumed by this call.
-
-Before running anything, the plan compares each call's recipe with the one recorded there. A different recipe makes the call STALE with reason `recipe_changed`; it reruns in its existing provenance folder after its old outputs are deleted, and the log notes that the structure of the call changed.
-
-Children become eligible only after all parents settle successfully. A rebuilt parent does not force its descendants to rerun: deferred child checks preserve valid caches for identical rebuilt bytes. Autoclean considers parents for deletion after either execution or a cache hit, once all their consumers are done. A failed call blocks its descendants, which are never submitted.
-
-CLI result copying selects requested outputs whose owning calls are marked
-`up_to_date` in this invocation's report, including cache hits. During a
-keep-going run, partial outputs from failed or interrupted calls and old outputs
-from blocked calls are excluded from results and their manifest. Previously
-managed copies of those excluded outputs are removed. Execution summaries still
-include the failure events.
-
-Identity, paths, registering, and RuleCall order happen right away. Cache checks, building command text, writing outputs, and copying results happen after construction.
-
-## Executable shell construction
-
-Declarations support `import necroflow as nf`, including `@nf.command`,
-`nf.outputs(...)`, and module-qualified artifact types. Static lookup resolves
-names and module attributes without evaluating calls or object properties.
+## 7. The command body builds the template
 
 Bare `@command` analyses a fixed prefix of `outputs(...)` assignments and the
 input/config/resource signature. Its original function executes once per user
@@ -762,25 +517,8 @@ non-empty template. After the body returns, the template's Docker prefix and
 placeholders are checked, along with the returned Nodes. Only then is the call
 registered in the DAG.
 
-**Unlike Snakemake.** In a Snakemake `run:` block, each `shell()` call runs its
-command there and then, at job time, so several calls run several commands in
-turn. A necroflow body runs while the graph is being built, long before anything
-executes. `shell()` runs nothing; it only records the command template. That one template
-*is* the call's command: it is rendered once, its Docker prefix picks the
-container, it runs as one submission with one log, and a retry reruns all of it.
-A second `shell()` would leave necroflow guessing how to join the two, so it
-raises `ValueError` instead.
-
-To run several steps, put them in one template:
-
-```python
-nf.shell("samtools sort {bam} -o {sorted} && samtools index {sorted}")
-```
-
-Snakemake also runs shell commands in bash strict mode (`set -euo pipefail`).
-Necroflow does not: on the host the template runs through `/bin/sh` unless
-another shell is selected. In a multi-line template only the last command's exit
-status counts, so chain steps with `&&` or start the template with `set -e`.
+A second `shell()` raises `ValueError`; see [Building commands](rules.md#building-commands)
+for running several steps from one template.
 
 A body may not call another command; compose commands in a workflow instead.
 Calling a command again with the same arguments runs the body again but returns
@@ -880,69 +618,337 @@ for example to pass a thread count to the tool, but the branch must not change
 what the outputs contain or which outputs exist: the cache cannot tell the
 branches apart.
 
-Resource values (`Resource[int]`, `Resource[float]`, `Resource[str]`) are
-resolved before the body runs. Float requests and caps, and `memory_bytes`, are
-supported. `@command` declarations reject `threads="all"`; give a concrete
-integer instead. `"all"` only becomes a number when the run applies its thread
-cap, and by then the body has already built the template and is not run again.
-
-Templates render once with shell quoting. F-string doubled braces preserve
-placeholders; literal shell braces must be doubled in the resulting template.
-Artifact arguments stay typed; .path is available without implying file existence.
-Inspection also executes bodies: prints go to the Python process, not subprocess
-logs. Helper, global, and environment state matter only through the template the
-body builds.
+Inspection also executes bodies, so their prints go to the Python process, not to
+job logs.
 
 Built-in text/symlink rules keep private construction; their recipe is a versioned writer identity
 (text files) or their shell template (symlinks).
 
-Variadic shell placeholders preserve tuple order and duplicates. `{files}` emits
-independently quoted paths, `{files:flag=-f}` repeats the flag for each path, and
-`{files:sep=,}` joins raw paths before quoting one argument. The latter emits an
-empty argument for an empty tuple; the other forms emit none. Tuple formats are
-validated during construction; flag and separator options cannot be combined.
+## 8. The DAG registers the RuleCall, or reuses an identical one
 
-## Typed external-file shorthand
+The DAG is a dictionary that holds one RuleCall per provenance folder:
 
-`symlink(Type, path)` compiles through the existing symlink-file rule factory.
-It selects the active workflow Pipeline, or an explicit `pipeline=P`, and invokes
-`symlink_<TypeName>` with one string config input `path` and one typed output
-`file`. The output type locates the rule
-(`necroflow.symlink_file:<module>.<Type>`); path text is an argument, so it
-enters provenance. String and PathLike spellings with identical text give one
-shared call. No global rule registry or label-derived identity is introduced.
-Construction, owner validation, registering, resource policy, and execution follow
-the normal Command lifecycle. The helper creates no files during construction;
-the shell command creates the symlink during execution, retaining consumed-hash
-tracking of external contents.
+```python
+dag.calls: dict[Path, RuleCall]
+```
 
-List artifact inputs use list[Node] contracts alongside tuple[Node, ...]. Validate
-the declared container and element types; copy caller-owned lists before running
-the body and snapshot their dependencies into plain tuples before hashing.
-Executable bodies receive lists for list annotations. Parent grouping and shell expansion operate on immutable tuple snapshots. List contract type names
-include their element types; existing tuple identity encodings are unchanged.
+The lookup key is `call.relative_path`, which contains the rule name and full
+provenance hash.
 
-A VAR_POSITIONAL parameter annotated with a Node type (or Node-only union) is
-analysed as one tuple dependency group; its original signature remains intact.
-Binding collects *arguments into that tuple, and BoundArguments expands it again
-when executing the declaration. Scalar/resource parameters after it are keyword-only.
-Annotated per-element Node types may carry Many bounds for the whole group.
-Non-Node varargs and VAR_KEYWORD declarations are rejected at decoration time.
+If no call exists, the DAG registers the candidate and all of its outputs.
+If the key already exists, the DAG returns the existing RuleCall and its
+existing Node objects. Two calls at one path come from rules with the same
+name and location; if they declare different outputs or run different
+recipes, registering raises `ValueError` naming the rule, so one of them must
+be renamed. Registering also raises `ValueError`
+when an identical call carries different resource requests (for rules with
+resource defaults) or when an output path is already registered.
 
-## Typed text-file shorthand
+Consequently, identical calls through differently prefixed views—or through
+different root Pipelines sharing a DAG—return identical objects during workflow
+evaluation:
 
-`text_file(Type, text, *, encoding="utf-8", pipeline=None)` compiles through the
-existing text-file rule factory. Like `symlink`, it selects the active workflow
-Pipeline or explicit `pipeline=P`, then invokes `text_file_<TypeName>` with one
-string config input `text` and one typed output `file`. The return type preserves
-the supplied Node subclass, which must declare a filename.
+```python
+first = P.subpipeline("aliases/first")
+second = P.subpipeline("aliases/second")
+first.fastq = symlink(Fastq, "shared.fastq.gz", pipeline=first)
+second.fastq = symlink(Fastq, "shared.fastq.gz", pipeline=second)
 
-The output type locates the rule (`necroflow.text_file:<module>.<Type>`); text
-is an argument, so it enters provenance. The encoding is part of the writer's
-recipe, so changing it rewrites the file in place. Identical calls share one Node across labels and workflow
-views. Construction creates no files; the existing Python writer writes
-text during execution. Owner validation, construction boundaries, resource policy,
-and execution follow the normal Command lifecycle. No registry or label-derived
-identity is introduced.
+assert first.fastq is second.fastq
+```
+
+The provenance hash is computed for each candidate and supplies the lookup
+key. The two labels differ, but prefixes never enter the hash.
+Executable bodies run during construction, before the call is registered, including on cache hits.
+The shell command runs only when execution is required.
+
+## 9. The rule returns the shared Node values
+
+A single-output rule returns one Node. A multi-output rule returns its declared
+named-tuple shape. Co-outputs share the one RuleCall, the provenance hash,
+workdir, command text, and execution.
+
+At return time:
+
+```python
+node.rule_call
+node.provenance_hash
+node.relative_path
+node.path
+```
+
+are final.
+
+Nodes support `set(nodes)` and dictionary keys. Equality and Python hashing use
+`node.relative_path`: rule name, provenance hash, and output filename. Identical
+outputs compare equal across DAGs and node-store roots; co-outputs remain distinct
+despite sharing a provenance hash. Labels, descriptions, and runtime state do not
+affect equality or hashing. Address fields must not be reassigned after creation.
+
+## 10. Assignment creates Pipeline-local labels
+
+Attribute and item assignment share one namespace:
+
+```python
+P = Pipeline(dag)                # the root Pipeline
+S = P.subpipeline("samples/A")   # a view of P that adds the prefix "samples/A/"
+node = symlink(Bam, "sample_A.bam", pipeline=S)
+
+S.bam = node                     # records the label "samples/A/bam" in P
+assert S.bam is S["bam"]
+assert S.bam is P["samples/A/bam"]
+```
+
+Assignment records a qualified label in the root Pipeline. Labels are not
+stored on the shared Node because one Node can have different labels in
+different Pipelines.
+
+Several labels in one Pipeline may alias the same Node:
+
+```python
+P["featured_qc"] = P["samples/A/qc/report"]
+P["exports/qc"] = P["samples/A/qc/report"]
+
+assert P["featured_qc"] is P["exports/qc"]
+assert P.labels_for(P["featured_qc"]) == (
+    "samples/A/qc/report",
+    "featured_qc",
+    "exports/qc",
+)
+```
+
+The Pipeline's `nodes` list contains that Node once. Labels cannot be
+overwritten and must refer to Nodes in the same DAG. Item labels may be
+relative POSIX paths:
+
+```python
+cohort_summary = combine_counts(P, sample_counts)
+P["exports/cohort"] = cohort_summary
+assert P["exports/cohort"] is cohort_summary
+```
+
+Each component must be non-empty, non-dot-prefixed, and neither `.` nor `..`;
+absolute paths and repeated or trailing separators are rejected. Encoded
+components are limited to Linux `NAME_MAX` (255 bytes), and the relative label
+plus output filename to Linux `PATH_MAX` (4096 bytes). Assignment also rejects
+result paths where one output would have to be both a file and a directory.
+These checks happen at assignment; labels remain outside both Node hashes.
+
+Subpipeline views apply the same operation after qualifying the local name:
+
+```python
+S = P.subpipeline("samples/A")
+Q = S.subpipeline("qc")
+Q.report = render_qc(Q, Q.metrics)
+
+assert Q.report is S["qc/report"]
+assert Q.report is P["samples/A/qc/report"]
+assert Q.labels == P.labels
+assert Q.nodes == P.nodes
+```
+
+Nested subpipelines compose their relative POSIX prefixes. Prefixes
+are request/result presentation only and never affect rule or provenance
+hashes, so identical calls through different views still end up as one Node.
+External input Nodes are passed explicitly to reusable subworkflows.
+
+## 11. Finishing freezes construction and enables request selection
+
+The workflow mutates its Pipeline and returns `None`. The CLI then calls
+`P.finish()`, which freezes the root and every subpipeline view. Later rule
+calls, label assignments, and subpipeline creation raise `RuntimeError`.
+`finish()` is idempotent on the root; calling it through a view is rejected so
+a nested workflow cannot freeze its caller unexpectedly. The DAG remains open,
+allowing other root Pipelines to compile into the same shared registry.
+
+After finishing, the caller resolves explicit labels or uses the Pipeline's
+sinks and marks those outputs required:
+
+```python
+build_workflow(P, config)
+P.finish()
+dag.require(P.sinks())
+```
+
+Requirements from multiple Pipelines accumulate. Registration and requirement
+selection are separate: registering happens during rule calls; `require()`
+controls which subgraphs execute.
+
+## 12. Execution handoff
+
+`P.finish()` freezes construction. Callers select labels or sinks, then record endpoint Nodes with `dag.require()`.
+Requirements from all root Pipelines sharing the DAG accumulate.
+
+Planning begins inside `dag.run()` under the node-store lock.
+It converts requested Nodes to owning RuleCalls, follows `parent_calls`, and preserves insertion order from `DAG.calls`.
+Requesting one co-output activates the complete RuleCall; only later CLI result copying remains Node-selective.
+
+A call is **active** if a requested output needs it: the call producing it and all
+its ancestors. The rest are inactive. An inactive call that already has a folder on
+disk is an **orphan**: it never runs, and `autoclean` may remove it (see
+[Executor](executor.md#required-closure-and-orphans)).
+
+`planning.plan_execution()` partitions active and orphan RuleCalls, then walks the active calls once in registration order, which is topological by construction.
+A call that will be rebuilt leaves its active descendants open, with reason `parent_will_run`, until it finishes and its bytes can be checked. A descendant is decided at once only when a reason of its own already settles it: missing outputs, forced invalidation, an incomplete last run, or a changed recipe. Verdicts and reasons live in the returned `ExecutionPlan`, never on the RuleCall.
+
+Once every parent call is up to date, each call gets one verdict. The checks run
+in this order and stop at the first that applies:
+
+```text
+ outputs missing on disk? ─────────── yes ──► MISSING   (will run)
+        │ no
+        ▼
+ any stale reason? ────────────────── yes ──► STALE     (will run)
+   · forced_invalidation
+   · no dependencies.toml: the last attempt never finished  (incomplete_run)
+   · recipe differs from the recorded one  (recipe_changed)
+   · invalidator token changed
+   · dependency metadata missing or mismatched
+   · a parent's consumed_hash is missing, or from another hasher
+   · a parent's bytes differ from its consumed_hash (parent_content_changed)
+        │ no
+        ▼
+ a parent hash could not be checked cheaply? ── yes ──► UNDECIDED (explain and dry runs only)
+        │ no
+        ▼
+      UP_TO_DATE   (will not run)
+```
+
+When the verdict is decided depends on the parents:
+
+```text
+ all parent calls UP_TO_DATE   ──► run the checks above now, while planning
+ some parent call will run:
+     own outputs missing,      ──► MISSING or STALE at once
+     forced, incomplete
+     or recipe changed
+     otherwise                 ──► left open until the parent finishes, then run the
+                                   checks against the parent's new bytes
+```
+
+## 13. Commands remain lazy
+
+A rule call fixes where its outputs will live, but runs nothing:
+
+```python
+S.bam, S.align_log = align(S.fastq, reference)
+
+S.bam.path            # nodes/align/<hash>/aligned.bam: already known
+S.bam.path.exists()   # False: nothing has run
+# No command text yet. It is built on the first attempt, then cached on the call.
+
+dag.run()
+S.bam.path.exists()   # True
+```
+
+The executor's `Execution` object owns each active call's run `Phase`. A call whose parents are all done is settled: an up-to-date verdict makes it done at once, a missing or stale one makes it ready. Default FIFO ordering follows the order RuleCalls were registered. Custom schedulers receive ready calls, remaining (waiting or ready) calls, and available resource capacity. Executor retains dependency gates, resource admission, submission, retries, and state transitions.
+
+For example, after a first complete run, suppose sample `A` now calls `align` with
+`min_quality=30` instead of the default. That changes `align`'s provenance hash,
+and therefore the hashes of everything downstream, so those calls are MISSING.
+Their parents are still cached:
+
+```text
+call                 start      then
+prepare_reference    DONE       (cached, never submitted)
+prepare_annotation   DONE       (cached, never submitted)
+symlink_Fastq        DONE       (cached, never submitted)
+align                READY      → RUNNING → DONE
+collect_metrics      WAITING    → READY → RUNNING → DONE
+render_qc            WAITING    → READY → RUNNING → DONE
+count_reads          WAITING    → READY → RUNNING → DONE
+```
+
+One submission runs one complete RuleCall. Before each attempt, `RuleCall.validate_dependencies()` checks provenance serialization, including nullable config encoding, before the executor clears the call's declared outputs (`RuleCall.clear_outputs()`), so a replay into an existing provenance folder never finds a prior output already there; other files under `{workdir}` are left alone. The default runner is `runners.run_call(call, log_path)`; callable command text is built during provenance validation and cached on the call. Building it also strips a leading `{name}:` Docker prefix; `RuleCall.container` then returns the selected `Docker` value and `run_call` launches it with `docker run`. `runners.attempt` wraps the runner with retries and timestamps and returns an `Outcome`. The runner must produce every declared output.
+
+## 14. Writing results commits the cache state
+
+After provisional success, executor validates all co-outputs and writes dependency metadata (including the call's recipe), output hashes, invalidator tokens, ancestor graph, report, run stats, and finally call-level state. Each parent metadata entry stores the tagged content hash consumed by this call.
+
+For example, after running a rule `upper(text: Text)` fed by `make_text(word="hello")`
+(hashes and node-store paths shortened):
+
+```text
+nodes/upper/3181b2ab…/
+├── upper.txt
+└── .rip/
+    ├── dependencies.toml    what the call is and what it consumed (below)
+    ├── upper.txt.hash       blake3:5b4b3e31…
+    ├── upper.txt.stat       digest of size, mtime, ctime, inode: is .hash still valid?
+    ├── graph.tgf            this call and its ancestors
+    ├── run.toml             start, finish, duration, exit code, output size
+    └── job.log              the command's output
+```
+
+```toml
+# .rip/dependencies.toml
+rule = "upper"
+
+[resources]
+threads = 1
+
+[config]                     # accumulated from this call and its ancestors
+word = "hello"
+
+[[outputs]]
+name = "up"
+filename = "upper.txt"
+type = "workflow.Upper"
+
+[[parents]]
+node_key = "make_text/0ab0e676…/text.txt"
+consumed_hash = "blake3:8e4c7c1b…"
+
+[identity]
+format = "<identity format>"
+location = "workflow.upper"
+provenance_hash = "3181b2ab…"
+
+[recipe]                     # compared on the next run
+parameters = ["text"]
+template = "tr a-z A-Z < {text} > {up}"
+
+[command]
+kind = "python-construction"
+source = "../workflow.py"
+template = "tr a-z A-Z < {text} > {up}"
+realized = "tr a-z A-Z < …/make_text/0ab0e676…/text.txt > …/upper/3181b2ab…/upper.txt"
+```
+
+Outputs of a Node type with an `invalidator` also get their token stored in `.rip/`.
+
+Before running anything, the plan compares each call's recipe with the one recorded there. A different recipe makes the call STALE with reason `recipe_changed`; it reruns in its existing provenance folder after its old outputs are deleted, and the log notes that the structure of the call changed.
+
+Children become eligible only after all parents settle successfully. A rebuilt parent does not force its descendants to rerun: deferred child checks preserve valid caches for identical rebuilt bytes. Autoclean considers parents for deletion after either execution or a cache hit, once all their consumers are done. A failed call blocks its descendants, which are never submitted.
+
+With the same `make_text` → `upper` pipeline (log lines abridged):
+
+```text
+$ necroflow run --invalidate text job.toml     # force the parent to rebuild
+start  make_text
+done   make_text
+done: 1 completed, 1 skipped (up-to-date)      # same bytes, so upper stays cached
+
+$ necroflow run --autoclean job.toml           # nothing to run, still cleans
+clean  nodes/make_text/0ab0e676…               # upper, its only consumer, is done
+done: 2 skipped (up-to-date), 1 cleaned
+
+$ necroflow run job.toml                       # the cleaned parent is missing
+done: 1 completed, 1 skipped (up-to-date)      # it is rebuilt; upper stays cached
+
+# after changing make_text's command to one that fails
+$ necroflow run job.toml
+failed  make_text (exit 1)
+done: 1 failed, 1 blocked                      # upper is never submitted
+```
+
+CLI result copying selects requested outputs whose owning calls are marked
+`up_to_date` in this invocation's report, including cache hits. During a
+keep-going run, partial outputs from failed or interrupted calls and old outputs
+from blocked calls are excluded from results and their manifest. Previously
+managed copies of those excluded outputs are removed. Execution summaries still
+include the failure events.
+
+Identity, paths, registering, and RuleCall order happen right away. Cache checks, building command text, writing outputs, and copying results happen after construction.
 
 [Previous: Rules and Typed Outputs](rules.md) | [README](../README.md) | [Next: Generated Config Files](generated-config-files.md)

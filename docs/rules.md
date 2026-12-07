@@ -511,6 +511,26 @@ def index(bam: Bam):
 Register the finished template with `nf.shell(...)` exactly once; a second call
 raises `ValueError: exactly one shell is allowed per command invocation`.
 
+**Unlike Snakemake.** In a Snakemake `run:` block, each `shell()` call runs its
+command there and then, at job time, so several calls run several commands in
+turn. A necroflow body runs while the graph is being built, long before anything
+executes. `shell()` runs nothing; it only records the command template. That one template
+*is* the call's command: it is rendered once, its Docker prefix picks the
+container, it runs as one submission with one log, and a retry reruns all of it.
+A second `shell()` would leave necroflow guessing how to join the two, so it
+raises `ValueError` instead.
+
+To run several steps, put them in one template:
+
+```python
+nf.shell("samtools sort {bam} -o {sorted} && samtools index {sorted}")
+```
+
+Snakemake also runs shell commands in bash strict mode (`set -euo pipefail`).
+Necroflow does not: on the host the template runs through `/bin/sh` unless
+another shell is selected. In a multi-line template only the last command's exit
+status counts, so chain steps with `&&` or start the template with `set -e`.
+
 Python evaluates f-strings first. Write `f"tool {options} {{reads}}"` to
 interpolate the local `options` value while preserving `{reads}` for necroflow.
 Ordinary strings need only single braces: `"tool {reads}"`.
