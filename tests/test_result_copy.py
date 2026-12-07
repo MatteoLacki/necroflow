@@ -140,7 +140,7 @@ def test_failed_copy_cleans_staged_outputs_and_preserves_previous_results(
     assert pipeline.second.path.read_text() == "new result"
     notes = " ".join(failure.value.__notes__)
     assert "Result publication failed" in notes
-    assert str(results / "job" / "second" / "result.txt") in notes
+    assert f"second/result.txt in {results / 'job'}" in notes
     assert "Completed nodes remain cached" in notes
 
 
@@ -169,4 +169,4 @@ def test_publication_failure_leaves_completed_nodes_cached(tmp_path, monkeypatch
     original_mtime = output.stat().st_mtime_ns
     cli.main(args)
     assert output.stat().st_mtime_ns == original_mtime
-    assert (results / "job/result/result.txt").read_text() == "result\n"
+    assert (results / "job/latest/result/result.txt").read_text() == "result\n"

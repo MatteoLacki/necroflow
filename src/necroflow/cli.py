@@ -35,7 +35,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 from typing import Callable, TypeAlias
@@ -192,6 +192,14 @@ def _resolve_request(pipeline, labels: list[str] | None) -> list[_RequestedOutpu
     return [_RequestedOutput(label, pipeline[label]) for label in labels]
 
 
+# Each publication of a job's results is a snapshot folder named by its UTC
+# time; LATEST is a symlink to the newest one.
+LATEST = "latest"
+_SNAPSHOT_TIME_FORMAT = "%Y-%m-%dT%H-%M-%SZ"
+# As long as any snapshot name, for checking path limits before one exists.
+_SNAPSHOT_NAME_EXAMPLE = "0000-00-00T00-00-00Z"
+
+
 def _validate_result_paths(results_dir: Path, combos: list[_Combo]) -> None:
     """Validate requested result paths against the destination filesystem."""
     for job_label, _pipeline, request in combos:
@@ -199,6 +207,7 @@ def _validate_result_paths(results_dir: Path, combos: list[_Combo]) -> None:
             path = (
                 results_dir
                 / job_label
+                / _SNAPSHOT_NAME_EXAMPLE
                 / _result_relative_path(binding.node, binding.label)
             )
             try:
@@ -439,7 +448,7 @@ def _outputs_payload(combos, *, results_dir: Path) -> dict:
                     "node_key": node.relative_path.as_posix(),
                     "rule": node.rule.__name__ if node.rule else "unknown",
                     "node_path": str(node.path),
-                    "result_path": str(results_dir / label / result_rel),
+                    "result_path": str(results_dir / label / LATEST / result_rel),
                     "relative_path": result_rel.as_posix(),
                     "node_relative_path": node.relative_path.as_posix(),
                 }
@@ -815,7 +824,8 @@ def _outputs(args) -> None:
             node = binding.node
             key = binding.label
             rel = _result_relative_path(node, binding.label)
-            print(f"{key}\tnode={node.path}\tresult={results_dir / label / rel}")
+            result = results_dir / label / LATEST / rel
+            print(f"{key}\tnode={node.path}\tresult={result}")
 
 
 def _provenance(args) -> None:
@@ -958,9 +968,10 @@ def _write_execution_summaries(
         invocation_table.update(invocation)
         data["invocation"] = invocation_table
         data["rules"] = rules_array
-        combo_dir = results_dir / label
-        combo_dir.mkdir(parents=True, exist_ok=True)
-        (combo_dir / "execution.toml").write_text(tomlkit.dumps(data), encoding="utf-8")
+        # Results were published first, so LATEST exists; an unchanged run
+        # published nothing and its summary replaces the newest snapshot's.
+        summary = results_dir / label / LATEST / "execution.toml"
+        summary.write_text(tomlkit.dumps(data), encoding="utf-8")
         if reporter is not None:
             reporter(label, data.unwrap())
 
@@ -1053,69 +1064,99 @@ def _materialize_results(
     hasher: Hasher | None = None,
     threads: int = 1,
 ) -> None:
-    """Atomically replace managed per-job results and their manifest."""
+    """Publish each job's requested outputs as a new snapshot, unless unchanged.
+
+    A snapshot is a folder of copied outputs and their manifest, built hidden
+    and then renamed into place, so a failed copy leaves no partial snapshot.
+    When the outputs match the newest snapshot's manifest, nothing is published.
+    """
     _validate_result_paths(results_dir, combos)
     hasher = load_hasher(hasher)
     for label, _pipeline, requested_outputs in combos:
         combo_dir = results_dir / label
         combo_dir.mkdir(parents=True, exist_ok=True)
-        owned_paths = _owned_result_paths(combo_dir)
-
-        manifest_outputs = tomlkit.table()
-        staged: list[tuple[Path, Path]] = []
+        published = [
+            (binding, _result_relative_path(binding.node, binding.label))
+            for binding in requested_outputs
+            if binding.node.path is not None and binding.node.path.exists()
+        ]
+        manifest_outputs = {
+            binding.label: {
+                "path": relative.as_posix(),
+                "origin_node_key": binding.node.relative_path.as_posix(),
+                "content_hash": tagged_hash(hasher, binding.node.path, threads),
+            }
+            for binding, relative in published
+        }
+        if manifest_outputs == _latest_manifest_outputs(combo_dir):
+            continue
+        # Results published before snapshots sat directly in the job folder.
+        legacy_paths = _owned_result_paths(combo_dir)
+        staging = combo_dir / f".snapshot.necroflow-{secrets.token_hex(8)}"
         try:
-            for binding in requested_outputs:
-                node = binding.node
-                if node.path is None or not node.path.exists():
-                    continue
-                rel = _result_relative_path(node, binding.label)
-                temporary = _stage_result(
-                    node.path, combo_dir / rel, owned_paths, staged
-                )
-                entry = tomlkit.table()
-                entry["path"] = rel.as_posix()
-                entry["origin_node_key"] = node.relative_path.as_posix()
-                entry["content_hash"] = tagged_hash(hasher, temporary, threads)
-                manifest_outputs[binding.label] = entry
-
-            _clear_generated_results(combo_dir, owned_paths)
-            for temporary, destination in staged:
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(temporary, destination)
-            _write_manifest(combo_dir, manifest_outputs)
+            staging.mkdir()
+            for binding, relative in published:
+                _publish_result(binding.node.path, staging, relative)
+            _write_manifest(staging, manifest_outputs)
+            snapshot = _claim_snapshot_name(combo_dir, staging)
         finally:
-            _discard_staged(staged)
+            if staging.exists():
+                shutil.rmtree(staging)
+        _point_latest(combo_dir, snapshot.name)
+        if (combo_dir / "manifest.toml").exists():
+            _clear_legacy_results(combo_dir, legacy_paths)
 
 
-def _stage_result(
-    source: Path,
-    destination: Path,
-    owned_paths: set[Path],
-    staged: list[tuple[Path, Path]],
-) -> Path:
-    """Copy one result to a hidden temporary beside its destination.
-
-    The pair is recorded in ``staged`` before copying so a partial copy is
-    still cleaned up.
-    """
-    if (
-        destination.exists() or destination.is_symlink()
-    ) and destination not in owned_paths:
-        raise FileExistsError(f"refusing to overwrite unmanaged result: {destination}")
+def _publish_result(source: Path, staging: Path, relative: Path) -> None:
+    """Copy one result into a snapshot being built."""
+    destination = staging / relative
     destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_name(
-        f".{destination.name}.necroflow-{secrets.token_hex(8)}"
-    )
-    staged.append((temporary, destination))
     try:
-        _copy_result(source, temporary)
+        _copy_result(source, destination)
     except (OSError, subprocess.CalledProcessError) as exc:
         exc.add_note(
-            f"Result publication failed for {destination}. "
-            "Completed nodes remain cached."
+            f"Result publication failed for {relative.as_posix()} in "
+            f"{staging.parent}. Completed nodes remain cached."
         )
         raise
-    return temporary
+
+
+def _latest_manifest_outputs(combo_dir: Path) -> dict | None:
+    """Return the newest snapshot's manifest outputs, or None without one."""
+    try:
+        text = (combo_dir / LATEST / "manifest.toml").read_text(encoding="utf-8")
+        return tomllib.loads(text).get("outputs")
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+
+
+def _claim_snapshot_name(combo_dir: Path, staging: Path) -> Path:
+    """Rename a built snapshot to the current UTC time, suffixed if taken."""
+    stamp = datetime.now(UTC).strftime(_SNAPSHOT_TIME_FORMAT)
+    snapshot = combo_dir / stamp
+    suffix = 1
+    while snapshot.exists() or snapshot.is_symlink():
+        suffix += 1
+        snapshot = combo_dir / f"{stamp}-{suffix}"
+    staging.rename(snapshot)
+    return snapshot
+
+
+def _point_latest(combo_dir: Path, snapshot_name: str) -> None:
+    """Atomically point the LATEST symlink at one snapshot."""
+    latest = combo_dir / LATEST
+    if latest.exists() and not latest.is_symlink():
+        raise FileExistsError(f"refusing to replace unmanaged result: {latest}")
+    temporary = combo_dir / f".{LATEST}.necroflow-{secrets.token_hex(8)}"
+    temporary.symlink_to(snapshot_name)
+    os.replace(temporary, latest)
+
+
+def _clear_legacy_results(combo_dir: Path, paths: set[Path]) -> None:
+    """Delete results published before snapshots, directly in the job folder."""
+    _clear_generated_results(combo_dir, paths)
+    (combo_dir / "manifest.toml").unlink(missing_ok=True)
+    (combo_dir / "execution.toml").unlink(missing_ok=True)
 
 
 def _write_manifest(combo_dir: Path, manifest_outputs) -> None:
@@ -1125,15 +1166,6 @@ def _write_manifest(combo_dir: Path, manifest_outputs) -> None:
     manifest_temporary = combo_dir / ".manifest.toml.necroflow"
     manifest_temporary.write_text(tomlkit.dumps(manifest), encoding="utf-8")
     os.replace(manifest_temporary, combo_dir / "manifest.toml")
-
-
-def _discard_staged(staged: list[tuple[Path, Path]]) -> None:
-    """Remove temporaries left behind by an incomplete publication."""
-    for temporary, _destination in staged:
-        if temporary.is_symlink() or temporary.is_file():
-            temporary.unlink()
-        elif temporary.is_dir():
-            shutil.rmtree(temporary)
 
 
 def _add_run_options(parser) -> None:

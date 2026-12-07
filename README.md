@@ -73,7 +73,7 @@ which labelled outputs to produce with `.requests` in the job TOML:
 ```
 
 Running `necroflow job.toml` executes `counts` and all its ancestors, then copies
-the requested output to `results/job/counts/counts.txt`. If `.requests` is
+the requested output to `results/job/latest/counts/counts.txt`. If `.requests` is
 omitted, necroflow requests every labelled sink Node. More on jobs in [Job TOML and parameter grids](docs/job-toml.md).
 
 ## Reusable subpipelines
@@ -111,7 +111,7 @@ The resulting labels include `samples/A/bam` and `samples/A/counts`. Prefixes ar
 
 ## Install
 
-We support Linux and macOS. No native Windows; try [WSL](https://learn.microsoft.com/windows/wsl/) (untested).
+We support Linux and macOS. No native Windows; try [WSL](https://learn.microsoft.com/windows/wsl/).
 Requires Python >=3.11.
 
 ```bash
@@ -144,7 +144,7 @@ Run it with the `necroflow` command:
 necroflow job.toml
 ```
 
-By default, real cached node outputs go under `nodes/`, while user-facing results and `manifest.toml` go under `results/`; above, simply `results/job`. Use explicit roots when you want them elsewhere:
+By default, real cached node outputs go under `nodes/`, while user-facing results and `manifest.toml` go under `results/`; above, simply `results/job`, one timestamped snapshot per changed run with `latest` pointing at the newest. Use explicit roots when you want them elsewhere:
 
 ```bash
 necroflow --nodes-dir nodes --results-dir results job.toml

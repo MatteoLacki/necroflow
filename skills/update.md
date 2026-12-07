@@ -89,13 +89,13 @@ necroflow outputs --json job.toml
 necroflow graph --json job.toml
 necroflow explain --json job.toml
 necroflow run -c 4 job.toml
-cat results/job/result/result.txt
+cat results/job/latest/result/result.txt
 necroflow run -c 4 job.toml
 ```
 
 Expected text: `migration example`. The generated ingestion rule is
 `symlink_Source`. The second run records both calls as cached
-in `results/job/execution.toml`. Only label `result` is copied into results;
+in `results/job/latest/execution.toml`. Only label `result` is copied into results;
 the source remains a dependency in the node store.
 
 ## Migration procedure

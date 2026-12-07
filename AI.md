@@ -189,8 +189,8 @@ filename against `PATH_MAX` 4096, and rejects absolute paths, dot components,
 dot-prefixed components, non-canonical separators, and file/directory result
 conflicts. These labels only select visible result copies and do not affect
 fingerprints. CLI run and outputs commands validate the complete absolute result
-paths against the destination filesystem before execution; copy materialization repeats
-the check defensively. Doctor reports failures as `NF_RESULT_PATH_INVALID`.
+paths (with a snapshot-length folder) against the destination filesystem before
+execution; copy materialization repeats the check defensively. Doctor reports failures as `NF_RESULT_PATH_INVALID`.
 
 ## Scheduling
 

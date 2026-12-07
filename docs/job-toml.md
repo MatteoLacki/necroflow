@@ -25,7 +25,7 @@ rejected rather than forwarded.
 
 `.requests` must be an array of strings. Each string is an exact Pipeline label;
 labels may be canonical relative POSIX paths such as `dataset/qc`. The visible
-result is then nested at `results/<job>/dataset/qc/<filename>`.
+result is then nested at `results/<job>/latest/dataset/qc/<filename>`.
 
 Job names must be unique within one CLI invocation. Two files such as
 `sample_a/job.toml` and `sample_b/job.toml` both produce the name `job` and are
