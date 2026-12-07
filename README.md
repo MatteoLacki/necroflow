@@ -10,7 +10,7 @@
 
 <p align="center"><img src="images/logo.png" width="200" alt="necroflow logo"></p>
 
-Python pipeline framework inspired by Snakemake. Define rules, wire them into pipelines, run with automatic parallelism and caching. All in Python. All safe. All readable.
+Python pipeline framework inspired by Snakemake and Nextflow. Define rules, wire them into pipelines, run with automatic parallelism and caching. All in Python. All safe. All readable.
 
 Compact overview of the current software surface, see [features.txt](features.txt).
 
@@ -108,82 +108,22 @@ The resulting labels include `samples/A/bam` and `samples/A/counts`. Prefixes ar
 - **DAG** runs many pipelines at once, deduplicating shared upstream work across samples automatically.
 - **Paths** are derived from a lineage-derived fingerprint of the full input chain — same inputs always produce the same path, different inputs produce different paths. The filesystem is the cache.
 
+
 ## Install
 
+We support Linux and macOS. No native Windows; try [WSL](https://learn.microsoft.com/windows/wsl/) (untested).
+Requires Python >=3.11.
+
 ```bash
-cd necroflow
-make venv
-source .venv/bin/activate
+pip install necroflow
 ```
 
-## Platform support
+Optional extras:
 
-necroflow supports POSIX systems (Linux and macOS). We do not offer native Windows support because POSIX commands are the reproducible execution target for workflows. On Windows, use [Windows Subsystem for Linux (WSL)](https://learn.microsoft.com/windows/wsl/) to run necroflow in a POSIX environment.
-
-## Compose pipeline fragments
-
-A command-line workflow has the signature `build_workflow(P, config) -> None`.
-The CLI creates the shared DAG and an open `Pipeline`, then calls the workflow.
-`@workflow` activates its first positional Pipeline argument while the function
-runs. Rules retrieve that context automatically; their Nodes already have final
-paths and fingerprints and are interned in the DAG when the calls return.
-
-The decorator restores the previous context on return or exception. Decorated
-subworkflows can therefore activate `P.subpipeline(prefix)` temporarily. Ordinary
-helpers inherit the active context; helpers switching views must be decorated or
-pass their Pipeline explicitly to rules. Labels still require `P.name = node` or
-`P[label] = node`; returning a Node does not publish it.
-
-Explicit calls such as `align(P, reads, ref="hg38")` remain supported, including
-outside workflows. An explicit Pipeline takes precedence for that call without
-changing the active context. Calls with neither an explicit Pipeline nor an
-active workflow raise `RuntimeError` explaining both options.
-
-The first workflow argument must be an open Pipeline: missing/wrong owners raise
-`TypeError`, and finished owners raise `RuntimeError`. Each message identifies the
-workflow and states the requirement. Coroutine, generator, and async-generator
-functions raise `TypeError` at decoration because their bodies defer execution
-beyond the synchronous context.
-
-For reusable internal fragments, pass an existing pipeline to a helper that
-adds its named nodes. This lets several fragments contribute to one public
-workflow without changing the CLI workflow signature:
-
-```python
-import necroflow as nf
-
-@nf.workflow
-def add_alignment(P, config):
-    P.fastq = symlink(Fastq, config["path"])
-    P.bam = align(P.fastq, ref=config["ref"])
-
-@nf.workflow
-def rna_pipeline(P, config):
-    add_alignment(P, config)
-    P.counts = count(P.bam, gene_model=config["gene_model"])
+```bash
+pip install "necroflow[validation]"  # Cerberus config validation
+pip install "necroflow[mcp]"         # necroflow-mcp server for agents
 ```
-
-An assembler mutates the supplied pipeline, so its labels must not conflict
-with labels added by another fragment. Use this form for components that belong
-to one pipeline. The caller creates a fresh `Pipeline(dag)` for each independent
-config. Equivalent upstream calls are canonicalized immediately in the shared
-DAG; after each workflow, the caller marks its sinks or explicit outputs with
-`dag.require(...)`.
-
-Attribute and item labels share one namespace. Use `P.counts` for ordinary
-Python identifiers and item syntax for generated paths:
-
-```python
-for dataset, config in combinations:
-    P[f"{dataset}/{config}"] = count(P, inputs[dataset], config=config)
-```
-
-Labels are canonical relative POSIX paths, so `P["dataset/config"]` creates a
-nested result at `results/<job>/dataset/config/<filename>` and is requested
-with the same string in `.requests`. Absolute paths, empty or dot-prefixed
-components, `.`, `..`, repeated/trailing separators, and paths exceeding Linux
-`NAME_MAX`/`PATH_MAX` byte limits are rejected at assignment. Labels that collide
-with Pipeline API attributes such as `nodes` are item-only.
 
 ## Run from the CLI
 
@@ -227,80 +167,12 @@ The same pipeline can also be assembled and executed from Python directly; see [
 `DAG("some-dir")` writes real lineage-addressed node outputs directly under that directory. The CLI defaults to a split layout: canonical cached outputs under `nodes/`, plus per-job copies and `manifest.toml` files under `results/`. Linux and macOS opportunistically use filesystem copy-on-write cloning, so only requested outputs can require additional physical storage. See [Where outputs live and caching](docs/caching.md) for the full layout.
 
 
-## Manual
+## Examples
 
 Start with the canonical workflow in [examples/canonical](examples/canonical/),
 or copy it with `necroflow init my-workflow`.
 
-### CLI subcommands
-
-The default command form is kept for convenience, but the same run can be written explicitly:
-
-```bash
-necroflow run job.toml
-```
-
-This executes the requested pipeline and creates cached outputs under `nodes/` plus job-facing copies and a manifest under `results/job/`.
-
-Create a starter workflow from the canonical template:
-
-```bash
-necroflow init my-workflow
-```
-
-Example output:
-
-```text
-created my-workflow
-```
-
-Render the requested DAG without executing commands:
-
-```bash
-necroflow graph job.toml
-```
-
-Example output, abridged:
-
-```text
-DAG  4 nodes  (1 required)
-
-import_text[RawText:raw_text] (path='input.txt')
-write_tool_config[ToolConfig:tool_config] (text='{\n  "mode": "uppercase"\n}\n')
-process_text[ProcessedText:processed_text]
-summarize[Summary:summary] *
-```
-
-List requested output paths without executing commands:
-
-```bash
-necroflow outputs job.toml
-```
-
-Example output:
-
-```text
-[job]
-summary	node=nodes/summarize/d18e6af2070f14be/summary.txt	result=results/job/summary/summary.txt
-```
-
-Inspect stored metadata for an existing cached output:
-
-```bash
-necroflow provenance nodes/summarize/<provenance_hash>/summary.txt
-```
-
-Example output:
-
-```text
-path = nodes/summarize/<provenance_hash>/summary.txt
-rule = summarize
-location = workflow.summarize
-provenance_hash = <64 hex characters>
-[config]
-path = 'input.txt'
-text = '{\n  "mode": "uppercase"\n}\n'
-```
+## Manual
 
 - [Where outputs live and caching](docs/caching.md)
 - [Command-line interface](docs/cli.md)

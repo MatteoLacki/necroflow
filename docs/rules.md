@@ -484,6 +484,36 @@ Item labels may be canonical relative POSIX paths, so generated targets can use
 must be non-empty, non-dot-prefixed, and neither `.` nor `..`; absolute paths and
 non-canonical separators are rejected. Components and complete visible result
 paths are checked by encoded byte length against Linux `NAME_MAX` and `PATH_MAX`.
+Labels that collide with Pipeline API attributes such as `nodes` are item-only.
+
+## Composing pipeline fragments
+
+`@nf.workflow` makes its first argument the active Pipeline, so rule calls inside
+it need no explicit owner. Ordinary helpers inherit the active Pipeline; helpers
+that switch to another view must be decorated or pass it to rules explicitly.
+Returning a Node does not publish it: labels require `P.name = node` or
+`P[label] = node`. See
+[the workflow context](rule-call-lifecycle.md#2-the-workflow-supplies-the-compiling-pipeline)
+for explicit-owner calls and errors.
+
+Several fragments can contribute to one public workflow by adding their labelled
+Nodes to the same Pipeline:
+
+```python
+import necroflow as nf
+
+@nf.workflow
+def add_alignment(P, config):
+    P.fastq = nf.symlink(Fastq, config["path"])
+    P.bam = align(P.fastq, ref=config["ref"])
+
+@nf.workflow
+def rna_pipeline(P, config):
+    add_alignment(P, config)
+    P.counts = count(P.bam, gene_model=config["gene_model"])
+```
+
+Fragments share one label namespace, so their labels must not conflict.
 
 ## Construction boundary
 
