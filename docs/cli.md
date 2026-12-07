@@ -14,6 +14,15 @@ the CLI calls `P.finish()`, then resolves requested labels or sinks with
 `dag.require(...)`. Qualified labels created by `P.subpipeline(prefix)` are
 requested with their full paths, for example `samples/A/counts`.
 
+Only the job TOML is required. `--nodes-dir` and `--results-dir` default to
+`nodes` and `results` in the current directory, so this is a complete command:
+
+```bash
+necroflow job.toml
+```
+
+All options:
+
 ```bash
 necroflow [--nodes-dir nodes] [--results-dir results] [-c N|all] \
           [--constraint KEY=VALUE ...] [--keep-going] [--autoclean] [--dry-run] [--preflight] \
@@ -28,7 +37,6 @@ necroflow [--nodes-dir nodes] [--results-dir results] [-c N|all] \
 |---|---|
 | `--nodes-dir DIR` | Hashed node output store (default: `nodes`). |
 | `--results-dir DIR` | Per-job copied outputs and manifests (default: `results`). |
-| `--outdir DIR` / `-o DIR` | Compatibility alias that uses one directory for both canonical node outputs and result copies. Cannot be combined with `--nodes-dir` or `--results-dir`. |
 | `-c N` / `-call` | Thread cap — integer or `all` (default: all CPUs). |
 | `--constraint KEY=VALUE` | Additional resource cap. Repeatable. Accepts SI/binary suffixes. |
 | `--keep-going` / `-k` | Continue past failures; collect all errors at the end. |

@@ -392,7 +392,16 @@ def test_workflow_return_value_errors_cleanly(tmp_path):
     with pytest.raises(
         SystemExit, match="must mutate the supplied Pipeline and return None"
     ):
-        main(["outputs", "--outdir", str(tmp_path / "out"), str(job)])
+        main(
+            [
+                "outputs",
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
+                str(tmp_path / "out"),
+                str(job),
+            ]
+        )
 
 
 def test_load_callable_rejects_non_callable_target(tmp_path):
@@ -422,13 +431,20 @@ def test_main_parent_rebuild_policy(tmp_path, factory_file, capsys, caplog):
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
     outdir = tmp_path / "out"
-    main(["--outdir", str(outdir), str(job)])
+    main(["--nodes-dir", str(outdir), "--results-dir", str(outdir), str(job)])
     a_path = _real_output(outdir, "a.txt")
     b_path = _real_output(outdir, "b.txt")
     a_mtime = a_path.stat().st_mtime
     b_mtime = b_path.stat().st_mtime
 
-    options = ["--outdir", str(outdir), "--invalidate", "a"]
+    options = [
+        "--nodes-dir",
+        str(outdir),
+        "--results-dir",
+        str(outdir),
+        "--invalidate",
+        "a",
+    ]
     capsys.readouterr()
     main(["explain", "--json", *options, str(job)])
     calls = {call["rule"]: call for call in _json_stdout(capsys)["calls"]}
@@ -452,14 +468,24 @@ def test_main_invalidate_child_reruns_only_child(tmp_path, factory_file):
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
     outdir = tmp_path / "out"
-    main(["--outdir", str(outdir), str(job)])
+    main(["--nodes-dir", str(outdir), "--results-dir", str(outdir), str(job)])
     a_path = _real_output(outdir, "a.txt")
     b_path = _real_output(outdir, "b.txt")
     a_mtime = a_path.stat().st_mtime
     b_mtime = b_path.stat().st_mtime
 
     time.sleep(0.05)
-    main(["--outdir", str(outdir), "--invalidate", "b", str(job)])
+    main(
+        [
+            "--nodes-dir",
+            str(outdir),
+            "--results-dir",
+            str(outdir),
+            "--invalidate",
+            "b",
+            str(job),
+        ]
+    )
 
     assert a_path.stat().st_mtime == a_mtime
     assert b_path.stat().st_mtime > b_mtime
@@ -472,7 +498,17 @@ def test_main_invalidate_inactive_label_does_not_request_it(tmp_path, factory_fi
     )
     outdir = tmp_path / "out"
 
-    main(["--outdir", str(outdir), "--invalidate", "b", str(job)])
+    main(
+        [
+            "--nodes-dir",
+            str(outdir),
+            "--results-dir",
+            str(outdir),
+            "--invalidate",
+            "b",
+            str(job),
+        ]
+    )
 
     assert [p for p in outdir.rglob("a.txt") if not p.is_symlink()]
     assert not [p for p in outdir.rglob("b.txt") if not p.is_symlink()]
@@ -482,7 +518,17 @@ def test_main_invalidate_missing_label_errors(tmp_path, factory_file):
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
     with pytest.raises(SystemExit, match="invalidation labels not found"):
-        main(["--outdir", str(tmp_path / "out"), "--invalidate", "missing", str(job)])
+        main(
+            [
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
+                str(tmp_path / "out"),
+                "--invalidate",
+                "missing",
+                str(job),
+            ]
+        )
 
 
 def test_main_reap_file_expands_invalidation_labels(tmp_path, factory_file):
@@ -491,7 +537,7 @@ def test_main_reap_file_expands_invalidation_labels(tmp_path, factory_file):
     reap = tmp_path / "reap.toml"
     reap.write_text('quick = ["b"]\n')
     outdir = tmp_path / "out"
-    main(["--outdir", str(outdir), str(job)])
+    main(["--nodes-dir", str(outdir), "--results-dir", str(outdir), str(job)])
     a_path = _real_output(outdir, "a.txt")
     b_path = _real_output(outdir, "b.txt")
     a_mtime = a_path.stat().st_mtime
@@ -499,7 +545,17 @@ def test_main_reap_file_expands_invalidation_labels(tmp_path, factory_file):
 
     time.sleep(0.05)
     main(
-        ["--outdir", str(outdir), "--reap", "quick", "--reap-file", str(reap), str(job)]
+        [
+            "--nodes-dir",
+            str(outdir),
+            "--results-dir",
+            str(outdir),
+            "--reap",
+            "quick",
+            "--reap-file",
+            str(reap),
+            str(job),
+        ]
     )
 
     assert a_path.stat().st_mtime == a_mtime
@@ -510,7 +566,17 @@ def test_main_reap_missing_file_errors(tmp_path, factory_file):
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
     with pytest.raises(SystemExit, match="reap file not found"):
-        main(["--outdir", str(tmp_path / "out"), "--reap", "quick", str(job)])
+        main(
+            [
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
+                str(tmp_path / "out"),
+                "--reap",
+                "quick",
+                str(job),
+            ]
+        )
 
 
 def test_main_reap_missing_group_errors(tmp_path, factory_file):
@@ -521,7 +587,9 @@ def test_main_reap_missing_group_errors(tmp_path, factory_file):
     with pytest.raises(SystemExit, match="not found"):
         main(
             [
-                "--outdir",
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
                 str(tmp_path / "out"),
                 "--reap",
                 "quick",
@@ -540,7 +608,9 @@ def test_main_reap_invalid_group_errors(tmp_path, factory_file):
     with pytest.raises(SystemExit, match="list of strings"):
         main(
             [
-                "--outdir",
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
                 str(tmp_path / "out"),
                 "--reap",
                 "quick",
@@ -564,7 +634,15 @@ def test_main_validation_rejects_config_before_execution(tmp_path, factory_file)
 
     with pytest.raises(SystemExit, match="v must be ok"):
         main(
-            ["--outdir", str(outdir), "--validation", f"{validator}:validate", str(job)]
+            [
+                "--nodes-dir",
+                str(outdir),
+                "--results-dir",
+                str(outdir),
+                "--validation",
+                f"{validator}:validate",
+                str(job),
+            ]
         )
 
     assert not list(outdir.rglob("a.txt"))
@@ -586,7 +664,9 @@ def test_main_validation_is_repeatable_and_ordered(tmp_path, factory_file):
 
     main(
         [
-            "--outdir",
+            "--nodes-dir",
+            str(tmp_path / "out"),
+            "--results-dir",
             str(tmp_path / "out"),
             "--validation",
             f"{validator}:first",
@@ -618,7 +698,9 @@ def test_main_validation_sees_expanded_metadata_stripped_config(tmp_path, factor
 
     main(
         [
-            "--outdir",
+            "--nodes-dir",
+            str(tmp_path / "out"),
+            "--results-dir",
             str(tmp_path / "out"),
             "--validation",
             f"{validator}:validate",
@@ -636,7 +718,9 @@ def test_main_validation_bad_spec_errors(tmp_path, factory_file):
     with pytest.raises(SystemExit, match="validation spec must be"):
         main(
             [
-                "--outdir",
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
                 str(tmp_path / "out"),
                 "--validation",
                 "validator.py",
@@ -654,7 +738,9 @@ def test_main_validation_missing_function_errors(tmp_path, factory_file):
     with pytest.raises(SystemExit, match="validation function 'missing' not found"):
         main(
             [
-                "--outdir",
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
                 str(tmp_path / "out"),
                 "--validation",
                 f"{validator}:missing",
@@ -909,7 +995,17 @@ def test_main_runs_pipeline_with_default_nodes_and_results_dirs(
 def test_main_accepts_fifo_scheduler(tmp_path, job_toml):
     outdir = tmp_path / "out"
 
-    main(["--outdir", str(outdir), "--scheduler", "fifo", str(job_toml)])
+    main(
+        [
+            "--nodes-dir",
+            str(outdir),
+            "--results-dir",
+            str(outdir),
+            "--scheduler",
+            "fifo",
+            str(job_toml),
+        ]
+    )
 
     assert _real_output(outdir, "b.txt").exists()
 
@@ -925,7 +1021,9 @@ def test_main_loads_custom_scheduler(tmp_path, job_toml):
 
     main(
         [
-            "--outdir",
+            "--nodes-dir",
+            str(outdir),
+            "--results-dir",
             str(outdir),
             "--scheduler",
             f"{scheduler}:choose",
@@ -940,7 +1038,9 @@ def test_main_rejects_unknown_scheduler(tmp_path, job_toml):
     with pytest.raises(SystemExit, match="--scheduler must be"):
         main(
             [
-                "--outdir",
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
                 str(tmp_path / "out"),
                 "--scheduler",
                 "unknown",
@@ -991,31 +1091,15 @@ def test_main_materializes_results_while_node_store_is_locked(
     )
 
 
-def test_main_outdir_keeps_single_root_compatibility(tmp_path, factory_file):
+def test_main_nodes_and_results_may_share_a_root(tmp_path, factory_file):
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
     outdir = tmp_path / "out"
 
-    main(["--outdir", str(outdir), str(job)])
+    main(["--nodes-dir", str(outdir), "--results-dir", str(outdir), str(job)])
 
     assert any(outdir.rglob("a.txt"))
     assert (outdir / "job" / "latest" / "manifest.toml").exists()
-
-
-def test_main_outdir_cannot_be_combined_with_split_dirs(tmp_path, factory_file):
-    job = tmp_path / "job.toml"
-    job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
-
-    with pytest.raises(SystemExit, match="--outdir cannot be combined"):
-        main(
-            [
-                "--outdir",
-                str(tmp_path / "out"),
-                "--nodes-dir",
-                str(tmp_path / "nodes"),
-                str(job),
-            ]
-        )
 
 
 def test_main_request_limits_execution(tmp_path, factory_file):
@@ -1025,7 +1109,7 @@ def test_main_request_limits_execution(tmp_path, factory_file):
         f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n".requests" = ["a"]\n'
     )
     outdir = tmp_path / "out"
-    main(["--outdir", str(outdir), str(job)])
+    main(["--nodes-dir", str(outdir), "--results-dir", str(outdir), str(job)])
     assert list(outdir.rglob("a.txt"))
     assert not list(outdir.rglob("b.txt"))
 
@@ -1149,7 +1233,15 @@ def test_run_preflights_result_paths_before_execution(
     monkeypatch.setattr(DAG, "run", unexpected_run)
 
     with pytest.raises(SystemExit, match="Pipeline label 'b' is invalid.*NAME_MAX"):
-        main(["--outdir", str(tmp_path / "out"), str(job)])
+        main(
+            [
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
+                str(tmp_path / "out"),
+                str(job),
+            ]
+        )
 
 
 def test_link_creation_defensively_validates_result_paths(tmp_path, monkeypatch):
@@ -1171,7 +1263,16 @@ def test_main_dry_run_no_outputs(tmp_path, factory_file):
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
     outdir = tmp_path / "out"
-    main(["--outdir", str(outdir), "--dry-run", str(job)])
+    main(
+        [
+            "--nodes-dir",
+            str(outdir),
+            "--results-dir",
+            str(outdir),
+            "--dry-run",
+            str(job),
+        ]
+    )
     assert not list(outdir.rglob("a.txt"))
 
 
@@ -1182,7 +1283,7 @@ def test_main_grid_expansion(tmp_path, factory_file):
         f'".pipeline" = "{factory_file}:factory"\nv__grid = ["hello", "world"]\n'
     )
     outdir = tmp_path / "out"
-    main(["--outdir", str(outdir), str(job)])
+    main(["--nodes-dir", str(outdir), "--results-dir", str(outdir), str(job)])
     # two distinct hash dirs (different v → different hash) — ignore symlink copies
     a_real = [p for p in outdir.rglob("a.txt") if not p.is_symlink()]
     assert len(a_real) == 2
@@ -1196,12 +1297,21 @@ def test_main_grid_expansion_uses_short_names_by_default(tmp_path, factory_file)
     )
 
     short_dir = tmp_path / "short"
-    main(["--outdir", str(short_dir), str(job)])
+    main(["--nodes-dir", str(short_dir), "--results-dir", str(short_dir), str(job)])
     assert (short_dir / "job__hello").is_dir()
     assert (short_dir / "job__world").is_dir()
 
     long_dir = tmp_path / "long"
-    main(["--outdir", str(long_dir), "--long-names", str(job)])
+    main(
+        [
+            "--nodes-dir",
+            str(long_dir),
+            "--results-dir",
+            str(long_dir),
+            "--long-names",
+            str(job),
+        ]
+    )
     assert (long_dir / "job__v+hello").is_dir()
     assert (long_dir / "job__v+world").is_dir()
 
@@ -1243,7 +1353,7 @@ def test_main_rejects_colliding_grid_names_before_execution(tmp_path, factory_fi
     outdir = tmp_path / "out"
 
     with pytest.raises(SystemExit, match="duplicate job name 'job__ab'") as caught:
-        main(["--outdir", str(outdir), str(job)])
+        main(["--nodes-dir", str(outdir), "--results-dir", str(outdir), str(job)])
 
     message = str(caught.value)
     assert str(job) in message
@@ -1257,7 +1367,15 @@ def test_main_missing_pipeline_key_errors(tmp_path):
     job = tmp_path / "job.toml"
     job.write_text('v = "hello"\n')
     with pytest.raises(SystemExit):
-        main(["--outdir", str(tmp_path / "out"), str(job)])
+        main(
+            [
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
+                str(tmp_path / "out"),
+                str(job),
+            ]
+        )
 
 
 def test_main_bad_request_label_errors(tmp_path, factory_file):
@@ -1267,7 +1385,15 @@ def test_main_bad_request_label_errors(tmp_path, factory_file):
         f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n".requests" = ["nonexistent"]\n'
     )
     with pytest.raises(SystemExit):
-        main(["--outdir", str(tmp_path / "out"), str(job)])
+        main(
+            [
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
+                str(tmp_path / "out"),
+                str(job),
+            ]
+        )
 
 
 def test_narrow_request_combo_excludes_prior_outputs(tmp_path, factory_file):
@@ -1281,7 +1407,7 @@ def test_narrow_request_combo_excludes_prior_outputs(tmp_path, factory_file):
     # full run — produces both a.txt and b.txt in the hash tree
     job_full = tmp_path / "job_full.toml"
     job_full.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
-    main(["--outdir", str(outdir), str(job_full)])
+    main(["--nodes-dir", str(outdir), "--results-dir", str(outdir), str(job_full)])
     assert any(p for p in outdir.rglob("b.txt") if not p.is_symlink())
 
     # narrow run — only request a; b.txt still exists in hash tree
@@ -1289,7 +1415,7 @@ def test_narrow_request_combo_excludes_prior_outputs(tmp_path, factory_file):
     job_narrow.write_text(
         f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n".requests" = ["a"]\n'
     )
-    main(["--outdir", str(outdir), str(job_narrow)])
+    main(["--nodes-dir", str(outdir), "--results-dir", str(outdir), str(job_narrow)])
 
     combo_dir = outdir / "job_narrow" / "latest"
     assert any(combo_dir.rglob("a.txt"))  # requested output symlinked
@@ -1382,7 +1508,16 @@ def test_graph_subcommand_prints_dag_without_outputs(tmp_path, factory_file, cap
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
 
-    main(["graph", "--outdir", str(tmp_path / "out"), str(job)])
+    main(
+        [
+            "graph",
+            "--nodes-dir",
+            str(tmp_path / "out"),
+            "--results-dir",
+            str(tmp_path / "out"),
+            str(job),
+        ]
+    )
 
     captured = capsys.readouterr().out
     assert "make_a" in captured
@@ -1965,9 +2100,7 @@ def _json_stdout(capsys):
 
 
 @pytest.mark.parametrize("command", ["outputs", "graph", "explain"])
-@pytest.mark.parametrize(
-    "root_kind", ["default", "relative", "absolute", "legacy", "symlink"]
-)
+@pytest.mark.parametrize("root_kind", ["default", "relative", "absolute", "symlink"])
 def test_json_node_paths_are_relative_to_store(
     tmp_path, factory_file, capsys, monkeypatch, command, root_kind
 ):
@@ -1982,8 +2115,6 @@ def test_json_node_paths_are_relative_to_store(
         flags = ["--nodes-dir", "nodes"]
     elif root_kind == "absolute":
         flags = ["--nodes-dir", str(nodes_dir)]
-    elif root_kind == "legacy":
-        flags = ["--outdir", "nodes"]
     else:
         nodes_dir.mkdir()
         alias = tmp_path / "alias"
@@ -2095,7 +2226,17 @@ def test_graph_json_lists_nodes_and_edges(tmp_path, factory_file, capsys):
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
 
-    main(["graph", "--json", "--outdir", str(tmp_path / "out"), str(job)])
+    main(
+        [
+            "graph",
+            "--json",
+            "--nodes-dir",
+            str(tmp_path / "out"),
+            "--results-dir",
+            str(tmp_path / "out"),
+            str(job),
+        ]
+    )
 
     payload = _json_stdout(capsys)
     assert {node["label"] for node in payload["nodes"]} == {"a", "b"}
@@ -2134,7 +2275,18 @@ def test_graph_output_writes_rendered_dag(tmp_path, factory_file):
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
     graph = tmp_path / "graph.tgf"
 
-    main(["graph", "--output", str(graph), "--outdir", str(tmp_path / "out"), str(job)])
+    main(
+        [
+            "graph",
+            "--output",
+            str(graph),
+            "--nodes-dir",
+            str(tmp_path / "out"),
+            "--results-dir",
+            str(tmp_path / "out"),
+            str(job),
+        ]
+    )
 
     rendered = graph.read_text()
     assert "make_a" in rendered
@@ -2163,7 +2315,13 @@ def _graph_dot(tmp_path, capsys) -> tuple[str, dict]:
     factory.write_text(_COOUTPUT_FACTORY_SRC)
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory}:factory"\nv = "hello"\n')
-    roots = ["--outdir", str(tmp_path / "out"), str(job)]
+    roots = [
+        "--nodes-dir",
+        str(tmp_path / "out"),
+        "--results-dir",
+        str(tmp_path / "out"),
+        str(job),
+    ]
     main(["graph", "--json", *roots])
     graph = _json_stdout(capsys)
     main(["graph", "--dot", *roots])
@@ -2229,7 +2387,16 @@ def test_explain_rejects_unknown_label(tmp_path, factory_file):
 
     with pytest.raises(SystemExit, match="explain label not found: absent"):
         main(
-            ["explain", "--node", "absent", "--outdir", str(tmp_path / "out"), str(job)]
+            [
+                "explain",
+                "--node",
+                "absent",
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
+                str(tmp_path / "out"),
+                str(job),
+            ]
         )
 
 
@@ -2246,7 +2413,9 @@ def test_doctor_json_reports_invalid_resource_cap(tmp_path, factory_file, capsys
                 "--json",
                 "--constraint",
                 "missing-separator",
-                "--outdir",
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
                 str(tmp_path / "out"),
                 str(job),
             ]
@@ -2288,7 +2457,17 @@ def test_doctor_json_ok_for_valid_job(tmp_path, factory_file, capsys):
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
 
-    main(["doctor", "--json", "--outdir", str(tmp_path / "out"), str(job)])
+    main(
+        [
+            "doctor",
+            "--json",
+            "--nodes-dir",
+            str(tmp_path / "out"),
+            "--results-dir",
+            str(tmp_path / "out"),
+            str(job),
+        ]
+    )
 
     payload = _json_stdout(capsys)
     assert payload == {"issues": [], "ok": True}
@@ -2307,7 +2486,17 @@ def test_doctor_json_reports_multiple_pipeline_labels_as_info(tmp_path, capsys):
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
 
-    main(["doctor", "--json", "--outdir", str(tmp_path / "out"), str(job)])
+    main(
+        [
+            "doctor",
+            "--json",
+            "--nodes-dir",
+            str(tmp_path / "out"),
+            "--results-dir",
+            str(tmp_path / "out"),
+            str(job),
+        ]
+    )
 
     payload = _json_stdout(capsys)
     assert payload["ok"] is True
@@ -2333,7 +2522,16 @@ def test_doctor_text_prints_multiple_pipeline_labels_without_failing(tmp_path, c
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
 
-    main(["doctor", "--outdir", str(tmp_path / "out"), str(job)])
+    main(
+        [
+            "doctor",
+            "--nodes-dir",
+            str(tmp_path / "out"),
+            "--results-dir",
+            str(tmp_path / "out"),
+            str(job),
+        ]
+    )
 
     output = capsys.readouterr().out
     assert "info: NF_MULTIPLE_LABELS" in output
@@ -2352,7 +2550,17 @@ def test_doctor_json_reports_invalid_result_path(
     monkeypatch.setattr(cli_core, "_check_path_limits", reject)
 
     with pytest.raises(SystemExit) as excinfo:
-        main(["doctor", "--json", "--outdir", str(tmp_path / "out"), str(job)])
+        main(
+            [
+                "doctor",
+                "--json",
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
+                str(tmp_path / "out"),
+                str(job),
+            ]
+        )
 
     assert excinfo.value.code == 1
     payload = _json_stdout(capsys)
@@ -2365,7 +2573,17 @@ def test_doctor_json_reports_missing_pipeline(tmp_path, capsys):
     job.write_text('v = "hello"\n')
 
     with pytest.raises(SystemExit) as excinfo:
-        main(["doctor", "--json", "--outdir", str(tmp_path / "out"), str(job)])
+        main(
+            [
+                "doctor",
+                "--json",
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
+                str(tmp_path / "out"),
+                str(job),
+            ]
+        )
 
     assert excinfo.value.code == 1
     payload = _json_stdout(capsys)
@@ -2380,7 +2598,17 @@ def test_doctor_json_reports_bad_request_label(tmp_path, factory_file, capsys):
     )
 
     with pytest.raises(SystemExit):
-        main(["doctor", "--json", "--outdir", str(tmp_path / "out"), str(job)])
+        main(
+            [
+                "doctor",
+                "--json",
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
+                str(tmp_path / "out"),
+                str(job),
+            ]
+        )
 
     payload = _json_stdout(capsys)
     assert payload["issues"][0]["code"] == "NF_REQUEST_LABEL_NOT_FOUND"
@@ -2397,7 +2625,9 @@ def test_doctor_json_reports_invalid_shellpath(tmp_path, factory_file, capsys):
                 "--json",
                 "--shellpath",
                 str(tmp_path / "missing-shell"),
-                "--outdir",
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
                 str(tmp_path / "out"),
                 str(job),
             ]
@@ -2412,13 +2642,31 @@ def test_doctor_text_reports_success_and_errors(tmp_path, factory_file, capsys):
 
     valid = tmp_path / "valid.toml"
     valid.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
-    main(["doctor", "--outdir", str(tmp_path / "valid-out"), str(valid)])
+    main(
+        [
+            "doctor",
+            "--nodes-dir",
+            str(tmp_path / "valid-out"),
+            "--results-dir",
+            str(tmp_path / "valid-out"),
+            str(valid),
+        ]
+    )
     assert capsys.readouterr().out.strip() == "doctor: ok"
 
     invalid = tmp_path / "invalid.toml"
     invalid.write_text('v = "hello"\n')
     with pytest.raises(SystemExit):
-        main(["doctor", "--outdir", str(tmp_path / "invalid-out"), str(invalid)])
+        main(
+            [
+                "doctor",
+                "--nodes-dir",
+                str(tmp_path / "invalid-out"),
+                "--results-dir",
+                str(tmp_path / "invalid-out"),
+                str(invalid),
+            ]
+        )
     assert "NF_CONFIG_MISSING_PIPELINE" in capsys.readouterr().out
 
 
@@ -2428,7 +2676,16 @@ def test_explain_text_prints_state_and_reasons(tmp_path, factory_file, capsys):
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
 
-    main(["explain", "--outdir", str(tmp_path / "out"), str(job)])
+    main(
+        [
+            "explain",
+            "--nodes-dir",
+            str(tmp_path / "out"),
+            "--results-dir",
+            str(tmp_path / "out"),
+            str(job),
+        ]
+    )
 
     output = capsys.readouterr().out
     assert "state: missing" in output
@@ -2449,10 +2706,22 @@ def test_explain_json_reports_stale_causes(tmp_path, factory_file, capsys):
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
     outdir = tmp_path / "out"
-    main(["--outdir", str(outdir), str(job)])
+    main(["--nodes-dir", str(outdir), "--results-dir", str(outdir), str(job)])
     capsys.readouterr()
 
-    main(["explain", "--json", "--invalidate", "b", "--outdir", str(outdir), str(job)])
+    main(
+        [
+            "explain",
+            "--json",
+            "--invalidate",
+            "b",
+            "--nodes-dir",
+            str(outdir),
+            "--results-dir",
+            str(outdir),
+            str(job),
+        ]
+    )
     forced = _explain_by_label(_json_stdout(capsys))
     assert {reason["kind"] for reason in forced["b"]["reasons"]} == {
         "forced_invalidation"
@@ -2462,7 +2731,17 @@ def test_explain_json_reports_stale_causes(tmp_path, factory_file, capsys):
     record = b_output.parent / ".rip" / "dependencies.toml"
     committed = record.read_text()
     record.unlink()
-    main(["explain", "--json", "--outdir", str(outdir), str(job)])
+    main(
+        [
+            "explain",
+            "--json",
+            "--nodes-dir",
+            str(outdir),
+            "--results-dir",
+            str(outdir),
+            str(job),
+        ]
+    )
     incomplete = _explain_by_label(_json_stdout(capsys))
     assert {reason["kind"] for reason in incomplete["b"]["reasons"]} == {
         "incomplete_run"
@@ -2472,9 +2751,28 @@ def test_explain_json_reports_stale_causes(tmp_path, factory_file, capsys):
     time.sleep(0.05)
     _real_output(outdir, "a.txt").write_text("changed")
     # Explain never reads whole outputs; a dry run stores the edited hash.
-    main(["--dry-run", "--outdir", str(outdir), str(job)])
+    main(
+        [
+            "--dry-run",
+            "--nodes-dir",
+            str(outdir),
+            "--results-dir",
+            str(outdir),
+            str(job),
+        ]
+    )
     capsys.readouterr()
-    main(["explain", "--json", "--outdir", str(outdir), str(job)])
+    main(
+        [
+            "explain",
+            "--json",
+            "--nodes-dir",
+            str(outdir),
+            "--results-dir",
+            str(outdir),
+            str(job),
+        ]
+    )
     changed = _explain_by_label(_json_stdout(capsys))
     assert "parent_content_changed" in {
         reason["kind"] for reason in changed["b"]["reasons"]
@@ -2529,7 +2827,7 @@ def factory(P, cfg):
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory}:factory"\nv = "hello"\n')
     outdir = tmp_path / "out"
-    main(["--outdir", str(outdir), str(job)])
+    main(["--nodes-dir", str(outdir), "--results-dir", str(outdir), str(job)])
     capsys.readouterr()
     a_output = _real_output(outdir, "a.txt")
     hash_file = a_output.parent / ".rip" / "a.txt.hash"
@@ -2545,7 +2843,9 @@ def factory(P, cfg):
             "--json",
             "--hasher",
             f"{plugin}:LoggingHasher",
-            "--outdir",
+            "--nodes-dir",
+            str(outdir),
+            "--results-dir",
             str(outdir),
             str(job),
         ]
@@ -2571,15 +2871,35 @@ def test_explain_json_reports_missing_and_up_to_date(tmp_path, factory_file, cap
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
     outdir = tmp_path / "out"
 
-    main(["explain", "--json", "--outdir", str(outdir), str(job)])
+    main(
+        [
+            "explain",
+            "--json",
+            "--nodes-dir",
+            str(outdir),
+            "--results-dir",
+            str(outdir),
+            str(job),
+        ]
+    )
     missing = _json_stdout(capsys)
     by_label = _explain_by_label(missing)
     assert by_label["a"]["will_run"] is True
     assert by_label["a"]["reasons"][0]["kind"] == "output_missing"
 
-    main(["--outdir", str(outdir), str(job)])
+    main(["--nodes-dir", str(outdir), "--results-dir", str(outdir), str(job)])
     capsys.readouterr()
-    main(["explain", "--json", "--outdir", str(outdir), str(job)])
+    main(
+        [
+            "explain",
+            "--json",
+            "--nodes-dir",
+            str(outdir),
+            "--results-dir",
+            str(outdir),
+            str(job),
+        ]
+    )
     cached = _json_stdout(capsys)
     by_label = _explain_by_label(cached)
     assert by_label["a"]["will_run"] is False
@@ -2596,7 +2916,9 @@ def test_explain_json_node_filter(tmp_path, factory_file, capsys):
             "--json",
             "--node",
             "b",
-            "--outdir",
+            "--nodes-dir",
+            str(tmp_path / "out"),
+            "--results-dir",
             str(tmp_path / "out"),
             str(job),
         ]
@@ -2616,7 +2938,15 @@ def test_cli_run_prints_progress_through_the_necroflow_logger(tmp_path, factory_
     try:
         job = tmp_path / "job.toml"
         job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
-        main(["--outdir", str(tmp_path / "out"), str(job)])
+        main(
+            [
+                "--nodes-dir",
+                str(tmp_path / "out"),
+                "--results-dir",
+                str(tmp_path / "out"),
+                str(job),
+            ]
+        )
         assert len(log.handlers) == 1
         assert log.level == logging.INFO
     finally:

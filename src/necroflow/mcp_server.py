@@ -50,7 +50,6 @@ def _root_args(
     *,
     nodes_dir: str | None = None,
     results_dir: str | None = None,
-    outdir: str | None = None,
     resources: str | None = None,
     extra: list[str] | None = None,
 ):
@@ -60,8 +59,6 @@ def _root_args(
         argv += ["--nodes-dir", nodes_dir]
     if results_dir is not None:
         argv += ["--results-dir", results_dir]
-    if outdir is not None:
-        argv += ["--outdir", outdir]
     if resources is not None:
         argv += ["--resources", resources]
     argv += extra or []
@@ -80,7 +77,6 @@ def graph(
     jobs: list[str],
     nodes_dir: str | None = None,
     results_dir: str | None = None,
-    outdir: str | None = None,
     resources: str | None = None,
 ) -> dict:
     """Return DAG nodes, edges, and per-job requests for the given job TOML files."""
@@ -90,7 +86,6 @@ def graph(
             jobs,
             nodes_dir=nodes_dir,
             results_dir=results_dir,
-            outdir=outdir,
             resources=resources,
         )
         roots_nodes_dir, _results_dir = _resolve_roots(args)
@@ -105,7 +100,6 @@ def outputs(
     jobs: list[str],
     nodes_dir: str | None = None,
     results_dir: str | None = None,
-    outdir: str | None = None,
     resources: str | None = None,
 ) -> dict:
     """List requested node-store and result paths for the given job TOML files."""
@@ -115,7 +109,6 @@ def outputs(
             jobs,
             nodes_dir=nodes_dir,
             results_dir=results_dir,
-            outdir=outdir,
             resources=resources,
         )
         roots_nodes_dir, roots_results_dir = _resolve_roots(args)
@@ -132,7 +125,6 @@ def explain(
     node: str | None = None,
     nodes_dir: str | None = None,
     results_dir: str | None = None,
-    outdir: str | None = None,
     resources: str | None = None,
 ) -> dict:
     """Explain which RuleCalls would run and why, without executing them."""
@@ -143,7 +135,6 @@ def explain(
             jobs,
             nodes_dir=nodes_dir,
             results_dir=results_dir,
-            outdir=outdir,
             resources=resources,
             extra=extra,
         )
@@ -157,7 +148,6 @@ def doctor(
     jobs: list[str],
     nodes_dir: str | None = None,
     results_dir: str | None = None,
-    outdir: str | None = None,
     resources: str | None = None,
 ) -> dict:
     """Run preflight checks for the given job TOML files and report NF_* issues."""
@@ -167,7 +157,6 @@ def doctor(
             jobs,
             nodes_dir=nodes_dir,
             results_dir=results_dir,
-            outdir=outdir,
             resources=resources,
         )
         return _doctor_payload(args)

@@ -222,7 +222,16 @@ def test_cli_preflight_fails_on_missing_input_and_runs_nothing(tmp_path, capsys)
     outdir = tmp_path / "out"
     job = _job(tmp_path, tmp_path / "gone.txt")
     with pytest.raises(SystemExit) as exc:
-        main(["--outdir", str(outdir), "--preflight", str(job)])
+        main(
+            [
+                "--nodes-dir",
+                str(outdir),
+                "--results-dir",
+                str(outdir),
+                "--preflight",
+                str(job),
+            ]
+        )
     assert exc.value.code == 1
     assert "NF_EXTERNAL_INPUT_MISSING" in capsys.readouterr().out
     assert not list(outdir.rglob("result.txt"))
@@ -232,6 +241,15 @@ def test_cli_preflight_ok(tmp_path, capsys):
     source = tmp_path / "in.txt"
     source.write_text("x")
     outdir = tmp_path / "out"
-    main(["--outdir", str(outdir), "--preflight", str(_job(tmp_path, source))])
+    main(
+        [
+            "--nodes-dir",
+            str(outdir),
+            "--results-dir",
+            str(outdir),
+            "--preflight",
+            str(_job(tmp_path, source)),
+        ]
+    )
     assert "preflight: ok" in capsys.readouterr().out
     assert not list(outdir.rglob("result.txt"))

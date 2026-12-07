@@ -43,7 +43,7 @@ typecheck: $(PYRIGHT)
 	$(PYRIGHT) --pythonversion 3.11 tests/typing/rule_dsl.py examples/canonical/pipeline.py examples/sage_recal/pipeline.py
 
 example:
-	$(PYTHON) -m necroflow.cli --outdir $(EXAMPLE_OUTDIR) examples/necroalchemy_job.toml
+	$(PYTHON) -m necroflow.cli --nodes-dir $(EXAMPLE_OUTDIR) --results-dir $(EXAMPLE_OUTDIR) examples/necroalchemy_job.toml
 
 # Pydra stays isolated from the main Python 3.14 development environment.
 pydra-venv: $(PYDRA_VENV)/.requirements-installed

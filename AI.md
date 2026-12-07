@@ -222,9 +222,7 @@ The CLI accepts repeatable `--validation PATH.py:FUNCTION` flags. Each validator
 
 The CLI separates hashed node storage from job-facing copies. `--nodes-dir DIR`
 controls the node store and defaults to `nodes`; `--results-dir DIR` controls
-per-job copied-output folders and defaults to `results`. `--outdir DIR` / `-o DIR`
-remains a compatibility alias that uses one directory for both and cannot be
-combined with either split-dir flag. Manifest keys are exact requested Pipeline
+per-job copied-output folders and defaults to `results`. Manifest keys are exact requested Pipeline
 labels. Each manifest entry records the visible path, canonical origin node key,
 and content hash. Linux uses `cp -R -P --preserve=links,timestamps --reflink=auto`;
 macOS uses `cp -a -c`. Linux copies use destination permission policy without
@@ -240,7 +238,7 @@ and stay relative to the DAG node store. The CLI root spelling may be relative
 or a symlink while the DAG root is resolved, so recomputing these fields with
 `node.path.relative_to()` against the CLI argument is incorrect.
 `tests/test_cli.py::test_json_node_paths_are_relative_to_store` covers default,
-relative, absolute, legacy `--outdir`, and symlink roots for all three commands.
+relative, absolute, and symlink roots for all three commands.
 
 ## Built-in text file rules
 

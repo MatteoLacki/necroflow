@@ -228,15 +228,7 @@ def _preflight_result_paths(results_dir: Path, combos: list[_Combo]) -> None:
 
 
 def _resolve_roots(args) -> tuple[Path, Path]:
-    """Resolve legacy or split CLI options into node and result roots."""
-    if args.outdir is not None and (
-        args.nodes_dir is not None or args.results_dir is not None
-    ):
-        raise SystemExit(
-            "error: --outdir cannot be combined with --nodes-dir or --results-dir"
-        )
-    if args.outdir is not None:
-        return args.outdir, args.outdir
+    """Resolve CLI options into node and result roots, applying defaults."""
     return (
         args.nodes_dir if args.nodes_dir is not None else Path("nodes"),
         args.results_dir if args.results_dir is not None else Path("results"),
@@ -1192,14 +1184,6 @@ def _add_run_options(parser) -> None:
         type=Path,
         metavar="DIR",
         help="Directory for per-job copied outputs (default: results).",
-    )
-    parser.add_argument(
-        "--outdir",
-        "-o",
-        default=None,
-        type=Path,
-        metavar="DIR",
-        help="Compatibility alias for using one directory for node outputs and results.",
     )
     parser.add_argument(
         "-c",

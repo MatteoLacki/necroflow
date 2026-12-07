@@ -21,4 +21,4 @@ if [ ! -f "$JOB_TOML" ]; then
 fi
 
 docker compose run -u "$(id -u):$(id -g)" --rm sage_recal \
-    "$JOB_TOML" --outdir "$JOB_DIR/outputs"
+    "$JOB_TOML" --nodes-dir "$JOB_DIR/outputs" --results-dir "$JOB_DIR/outputs"

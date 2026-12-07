@@ -131,8 +131,7 @@ necroflow
 │   │   └── ordered RuleCalls, nested outputs, tri-state why-run reasons
 │   ├── output root options
 │   │   ├── --nodes-dir
-│   │   ├── --results-dir
-│   │   └── --outdir compatibility alias
+│   │   └── --results-dir
 │   ├── execution options
 │   │   ├── -c N / -c all (default: all CPUs)
 │   │   ├── --constraint
