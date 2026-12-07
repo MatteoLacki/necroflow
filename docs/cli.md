@@ -37,11 +37,11 @@ necroflow [--nodes-dir nodes] [--results-dir results] [-c N|all] \
 |---|---|
 | `--nodes-dir DIR` | Hashed node output store (default: `nodes`). |
 | `--results-dir DIR` | Per-job copied outputs and manifests (default: `results`). |
-| `-c N` / `-call` | Thread cap — integer or `all` (default: all CPUs). |
+| `-c N` / `-call` | Thread cap — integer or `all`, like in Snakemake (default here: all CPUs). |
 | `--constraint KEY=VALUE` | Additional resource cap. Repeatable. Accepts SI/binary suffixes. |
-| `--keep-going` / `-k` | Continue past failures; collect all errors at the end. |
+| `--keep-going` / `-k` | Continue past failures; collect all errors at the end, like in Snakemake. |
 | `--autoclean` | Delete orphan outputs and intermediate provenance folders, including `{workdir}` side files. |
-| `--dry-run` / `-n` | Show what would run without executing. |
+| `--dry-run` / `-n` | Show what would run without executing, like in Snakemake. |
 | `--preflight` | Check that the calls which would run have what they need from outside (external input files, programs, Docker), then exit without running anything. See [Preflight](#preflight). |
 | `--invalidate LABEL` | Force an already-requested pipeline label to rerun. Repeatable. |
 | `--reap NAME` | Force labels listed under `NAME` in `reap.toml` to rerun. Repeatable. |
