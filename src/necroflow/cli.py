@@ -414,8 +414,7 @@ def _node_json(node, state: str | None = None) -> dict:
 
 
 def _edge_json(nodes: list) -> list[dict]:
-    """Serialize parent edges whose endpoints are both in the given nodes."""
-    node_keys = {node.relative_path for node in nodes}
+    """Serialize every parent edge of the given nodes."""
     return [
         {
             "from": parent.relative_path.as_posix(),
@@ -423,7 +422,6 @@ def _edge_json(nodes: list) -> list[dict]:
         }
         for node in nodes
         for parent in node.parents
-        if parent.relative_path in node_keys
     ]
 
 
