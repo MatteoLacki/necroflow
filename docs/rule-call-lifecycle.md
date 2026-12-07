@@ -147,8 +147,9 @@ With neither an explicit owner nor an active context, the rule raises a
 
 A missing or incorrectly typed first workflow argument raises `TypeError` naming
 the workflow and requiring an open Pipeline. A finished owner raises `RuntimeError`
-with the same requirement. Coroutine, generator, and async-generator functions are
-rejected at decoration with `TypeError` explaining their deferred execution.
+with the same requirement. A workflow must be
+an ordinary function: `async def` and generators (`yield`) are rejected with
+`TypeError`, because their bodies would run later, outside the active Pipeline.
 
 Every rule call checks that its selected Pipeline remains open before hashing
 or registering it. A view uses its root's construction state, DAG, and shell policy.
