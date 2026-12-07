@@ -22,9 +22,6 @@ stored as the call's recipe and compared at run time (see [Caching](caching.md))
 
 The decorator form executes ordinary Python during graph construction.
 
-Examples can use `import necroflow as nf` with `@nf.command`, `nf.outputs(Type)`,
-and `nf.shell(...)`. Module-qualified artifact types are accepted in outputs.
-
 For a decorated rule, the function signature is the complete input schema.
 Every parameter must have a type annotation: Node dependencies use a
 `Node` contract, scalar/config inputs use ordinary Python types, and a
@@ -34,6 +31,47 @@ Command, even if the command does not reference that parameter. Calls likewise
 reject keyword inputs absent from the declared schema before fingerprinting or
 DAG interning. The function's return annotation is optional and ignored;
 outputs are declared only with `outputs(ConcreteNode)`.
+
+```python
+@nf.command
+def align(
+    fastq: Fastq,                  # Node dependency
+    reference: Reference | str,    # mixed union: a Node or a plain value
+    min_quality: int = 20,         # plain config value with a default
+):
+    bam = nf.outputs(Bam)
+    nf.shell("aligner -q {min_quality} {fastq} {reference} > {bam}")
+    return bam
+```
+
+Inside a workflow:
+
+```python
+P.a = align(P.fastq, P.fasta)                  # reference is a parent Node
+P.b = align(P.fastq, "hg38", min_quality=30)   # reference is just a string
+```
+
+Calls that do not fit the signature fail while the graph is being built:
+
+```python
+align(P.fastq, "hg38", minimum=3)
+# TypeError: align: got an unexpected keyword argument 'minimum'
+
+align("reads.fastq", "hg38")
+# TypeError: align: 'fastq' expected Node, got 'str'
+
+align(P.fastq, "hg38", min_quality="high")
+# TypeError: align: 'min_quality' expected <class 'int'>, got 'str'
+```
+
+And a missing annotation fails earlier, at the decorator:
+
+```python
+@nf.command
+def broken(fastq: Fastq, level):
+    ...
+# TypeError: rule 'broken': inputs missing type annotations: ['level']
+```
 
 ## Inline commands and resources
 
@@ -80,8 +118,58 @@ artifact classes/output helpers is rejected; globals and helper implementations
 are not automatically dependency-tracked. Represent result-affecting external
 state explicitly as inputs/config.
 
-Recipe identity includes normalized body source and Python identity, not resource
-defaults or the constructed shell string. Migrating old declarations changes hashes. Resource branches must preserve
+Side effects happen whenever the graph is built, so this line is written by
+`necroflow graph` and `--dry-run` too, and again when the call is already cached:
+
+```python
+@nf.command
+def sort(bam: Bam):
+    out = nf.outputs(Sorted)
+    Path("history.log").open("a").write("sorted\n")   # don't
+    nf.shell("samtools sort {bam} -o {out}")
+    return out
+```
+
+A value captured from an enclosing function is rejected:
+
+```python
+def make_sort(level):
+    @nf.command
+    def sort(bam: Bam):
+        out = nf.outputs(Sorted)
+        nf.shell(f"samtools sort -l {level} " "{bam} -o {out}")
+        return out
+    return sort
+
+make_sort(9)
+# TypeError: command captures undeclared closure values: ['level']
+```
+
+A file the command reads without declaring it is invisible: edit `plot.py` and
+the cached result is reused.
+
+```python
+@nf.command
+def plot(table: Table):
+    figure = nf.outputs(Figure)
+    nf.shell("python plot.py {table} {figure}")
+    return figure
+```
+
+Declare it as an input instead, and its content is tracked:
+
+```python
+@nf.command
+def plot(script: Script, table: Table):
+    figure = nf.outputs(Figure)
+    nf.shell("python {script} {table} {figure}")
+    return figure
+
+P.script = nf.symlink(Script, "plot.py")
+P.figure = plot(P.script, P.table)
+```
+
+Resource branches must preserve
 dependencies, output schema, and semantic results.
 
 Python evaluates f-strings first. Write `f"tool {options} {{reads}}"` to
