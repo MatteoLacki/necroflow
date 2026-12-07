@@ -52,7 +52,7 @@ These have been true since the June refactors and are load-bearing design decisi
 - **Identity via `node.relative_path`, never `id()`.** It is a `Path` relative to
   `dag.nodes_dir` and is stable across node-store roots. Use it for adjacency, visited sets,
   requested outputs, and executor bookkeeping; serialize it with `.as_posix()` in JSON.
-- **RuleCalls are atomic.** Requesting any output activates, caches, executes, reports, retains, and
+- **A RuleCall is one unit.** Requesting any output activates, caches, executes, reports, retains, and
   cleans the complete RuleCall. One submission produces and validates every declared co-output.
   Only explicitly requested Nodes are copied into `results/`.
 - **`repeat` counts command attempts.** `repeat=N` makes one scheduler submission

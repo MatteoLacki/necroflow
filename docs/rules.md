@@ -238,7 +238,7 @@ shape through pipeline assignments.
 
 ## Multi-output rules
 
-A rule with multiple declared outputs is one atomic RuleCall. Requesting either output activates, executes, validates, hashes, reports, retains, and cleans all co-outputs together; CLI results still copy only requested Nodes:
+A rule with multiple declared outputs is a single RuleCall. Requesting either output activates, executes, validates, hashes, reports, retains, and cleans all co-outputs together; CLI results still copy only requested Nodes:
 
 ```python
 @command(threads=4)

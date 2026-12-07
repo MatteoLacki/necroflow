@@ -139,7 +139,7 @@ one that answers wins:
 
 ## Custom invalidation
 
-A `Node` may define an optional `invalidator` callback next to `filename`. The callback receives the concrete `Node` and must return a stable string token. Necroflow stores that token under the node's `.rip/` metadata after a successful run and marks the node `STALE` if the token is missing or changes later.
+A `Node` may define an optional `invalidator` callback next to `filename`. The callback receives the concrete `Node` and must return a stable string token. Necroflow stores that token in `.rip/{filename}.invalidation` after a successful run and marks the node `STALE` if the token is missing or changes later.
 
 ```python
 import hashlib
@@ -183,6 +183,10 @@ With `necroflow run -c 16 job.toml`, `bam` is hashed with 4 threads once `align`
 has produced it, while hashes taken during planning or result copying may use all 16.
 
 Current hashes use `.rip/{filename}.hash` as a fast path. The stored digest is trusted only while the output's stat signature (size, mtime, ctime, and inode of the output and every entry below it) equals the one recorded in `.rip/{filename}.stat`; otherwise current bytes are hashed. Hashes are memoized during one invocation. Real runs and dry runs, which hold the node-store lock, write such a fresh digest back unless the output changed while it was hashed, so an edited parent is read once rather than on every run. Edits that restore an old mtime are still detected, because ctime cannot be set by user tools.
+
+An output changed within its filesystem's timestamp tick of being hashed could change again without changing its signature. On fine-grained filesystems Necroflow waits out the tick (about 10 ms) and hashes once more before storing the signature; on coarse ones (whole-second timestamps, such as FAT) it stores the digest without a signature, so the next check rehashes it once.
+
+Files hash their bytes. Directories hash sorted non-`.rip` relative paths plus file bytes.
 
 ## External dataset ingestion
 

@@ -870,7 +870,7 @@ One submission runs one complete RuleCall. Before each attempt, `RuleCall.valida
 
 ## 14. Writing results commits the cache state
 
-After provisional success, executor validates all co-outputs and writes dependency metadata (including the call's recipe), output hashes, invalidator tokens, ancestor graph, report, run stats, and finally call-level state. Each parent metadata entry stores the tagged content hash consumed by this call.
+After provisional success, executor validates all co-outputs and writes the ancestor graph, run stats, output hashes, invalidator tokens, and last the dependency metadata (including the call's recipe). Each parent metadata entry stores the tagged content hash consumed by this call.
 
 For example, after running a rule `upper(text: Text)` fed by `make_text(word="hello")`
 (hashes and node-store paths shortened):

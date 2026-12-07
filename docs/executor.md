@@ -20,7 +20,7 @@ Equivalent invocations intern eagerly into one canonical RuleCall. RuleCall inse
 
 Progress lines (`start`, `done`, `failed`, the summary) go to the `necroflow` logger. The CLI gives it a terminal handler; the library never configures logging. A script calling `dag.run()` sees them after `logging.basicConfig(level=logging.INFO)` or `necroflow.logger.setup()`.
 
-## Atomic RuleCalls and co-outputs
+## One call, several outputs
 
 Requesting any output Node activates its complete RuleCall. Every declared output:
 
@@ -56,41 +56,11 @@ Planning is one pass in registration order, which is topological because a call 
 An available call is:
 
 - `MISSING` when any declared output is absent;
-- `STALE` when forced, incomplete, recipe-changed, invalidator-changed, a parent will rerun under the default policy, or parent-content evidence requires replay;
+- `STALE` when forced, incomplete, recipe-changed, invalidator-changed, or parent-content evidence requires replay;
 - otherwise `UP_TO_DATE`.
 
-`.rip/dependencies.toml` is the commit record. Entering `RUNNING` deletes it, and a successful call writes it last, so outputs without it come from an attempt that never finished (`incomplete_run`).
-
-### Consumed parent hashes
-
-On success, `dependencies.toml` records every parent Node in declaration order:
-
-```toml
-node_key = "producer/<provenance_hash>/out.txt"
-consumed_hash = "blake3:<hash consumed by this call>"
-```
-
-When classifying a consumer, Necroflow compares `consumed_hash` with each parent output's current hash from the same hasher. Missing, malformed, other-hasher, reordered, or mismatched parent metadata makes the consumer stale.
-
-Rebuilding a parent does not by itself rerun its descendants: identical rebuilt bytes leave a consumer cached, and different bytes replay it.
-
-Classification never writes dependency records; only successful call completion does. The one exception to read-only classification is the hash cache below: holders of the node-store lock (real runs and dry runs) may refresh a parent's stored hash.
-
-### Hash fast path and stat signatures
-
-For each output, `.rip/{filename}.hash` stores the last successful tagged hash. Within one run, computed current hashes are memoized by Node key. A stored hash from another hasher is ignored and recomputed.
-
-Necroflow trusts the stored hash only while the output's stat signature still equals the one recorded beside it in `.rip/{filename}.stat`: SHA-256 over the sorted `(relative path, kind, size, mtime_ns, ctime_ns, inode)` of the output and, for a directory, every entry below it. Any difference, including a renamed, added, or deleted entry, makes Necroflow hash the current bytes. ctime cannot be set by user tools, so an edit followed by restoring the old mtime (`touch -d`, `cp -p`, `rsync -t`) is still detected. Timestamps therefore only decide whether to reread an output; they never decide whether a call reruns.
-
-An output changed within its filesystem's timestamp tick of being hashed could change again without changing its signature. On fine-grained filesystems Necroflow waits out the tick (about 10 ms) and hashes once more before storing the signature; on coarse ones (whole-second timestamps, such as FAT) it stores the digest without a signature, so the next check rehashes it once.
-
-A parent that never reruns never refreshes its own stored hash, so without write-back an externally edited parent, a changed `@symlink` target, or a hasher switch would make every later run read the parent in full again. Lock holders therefore write a fresh digest back to `.rip/{filename}.hash`, unless the output's stat signature changed while it was being hashed; the parent is then read once, not on every run. `explain` holds no lock, so it never hashes such a parent and never writes; it reports the consumer as undecided instead.
-
-Files hash their bytes. Directories hash sorted non-`.rip` relative paths plus file bytes.
-
-### Invalidators
-
-A Node may define `invalidator(node) -> str`. Its token lives at `.rip/{filename}.invalidation`. Missing or changed token stales the owning call. Invalidators are checked when that call becomes classifiable.
+How parent hashes are compared, when outputs are reread, and how invalidators
+work is described in [Caching](caching.md#content-hashers).
 
 ## Forced invalidation
 
@@ -135,7 +105,7 @@ See [Scheduler Protocol](schedulers.md).
 
 ## Resources and parallelism
 
-Default cap is `threads = os.cpu_count()` (`rules.default_thread_cap()`). `resource_caps` overrides or adds caps. Uncapped resources do not limit admission. `hasher` selects the output content hasher (default BLAKE3); see `docs/caching.md`.
+Default cap is `threads = os.cpu_count()` (`rules.default_thread_cap()`). `resource_caps` overrides or adds caps. Uncapped resources do not limit admission. `hasher` selects the output content hasher (default BLAKE3); see [Caching](caching.md#content-hashers).
 
 A rule declaring `threads="all"` resolves against the run's thread cap: `run()` and
 `cli explain` call `DAG.bind_thread_cap(cap)` before scheduling or resolving commands,
@@ -162,10 +132,10 @@ When the realized command selects a `Docker` input (see [Docker execution](rules
 After runner success, executor:
 
 1. validates every declared output;
-2. writes `dependencies.toml`, output hashes, and invalidator tokens;
-3. writes `graph.tgf`;
-4. records one `RuleCallExecution` and `run.toml`;
-5. writes state `up_to_date`;
+2. writes `graph.tgf`;
+3. writes `run.toml`;
+4. writes output hashes and invalidator tokens, then `dependencies.toml` last;
+5. records one `RuleCallExecution`;
 6. optionally cleans eligible parent calls;
 7. classifies the call's children.
 
@@ -177,11 +147,11 @@ Shared metadata:
 <workdir>/.rip/
   dependencies.toml
   <filename>.hash
+  <filename>.stat
   <filename>.invalidation
   graph.tgf
   job.log
   run.toml
-  state
 ```
 
 `run.toml` stores call-level timestamps, `duration_seconds`, exit code, and total non-`.rip` workdir size.
@@ -217,7 +187,7 @@ Descendants of calls that would run remain unknown until real parent bytes exist
 
 ## Autoclean
 
-Cleanup is RuleCall-atomic:
+Cleanup works on whole calls:
 
 - requested calls and active final calls are protected;
 - orphan cleanup removes whole inactive workdirs;
@@ -276,7 +246,7 @@ inactive: unused
 ```
 
 If `unused` has an existing workdir, it enters `plan.orphans`; otherwise it is
-ignored. `analyze` remains one atomic call containing both `data` and `log`, even
+ignored. `analyze` remains a single call containing both `data` and `log`, even
 though only `data` feeds `report`.
 
 Assume every active output is initially missing. Classification begins as:
@@ -305,8 +275,8 @@ FIFO returns `[source]`. The executor checks resources, deletes
 `rule_call_runner(source, log_path)`.
 
 After runner success, the executor validates every declared output, writes the
-ancestor graph, creates one `RuleCallExecution` and writes `run.toml`, then
-stores output hashes and invalidator tokens and finally `dependencies.toml`.
+ancestor graph and `run.toml`, stores output hashes and invalidator tokens, writes
+`dependencies.toml` last, and records one `RuleCallExecution`.
 
 ### Newly available children
 
@@ -346,8 +316,7 @@ so it moves through `READY → RUNNING → DONE`.
 For CLI runs, only `report` and `checksum` are copied into `results/`.
 `analyze.data` and `analyze.log` remain together in the node store by default.
 With `autoclean=True`, the intermediate `analyze` workdir may be removed after
-`report` succeeds, and an existing `unused` orphan workdir is removed. Atomic
-co-outputs are never cleaned separately.
+`report` succeeds, and an existing `unused` orphan workdir is removed.
 
 ### Fully cached second run
 
@@ -386,14 +355,5 @@ If `analyze` fails, `report` becomes `BLOCKED` without submission and receives
 no execution event. With `keep_going=True`, independent `checksum` may still
 finish; otherwise the first failure stops new submissions, and calls already
 running finish and are recorded.
-
-## Precise boundaries
-
-- Node = typed output, dependency edge, result selector.
-- RuleCall = cache, state, scheduling, execution, report, cleanup unit.
-- stat signature = stored-hash fast path, not freshness policy.
-- consumed content hash = immutable dependency freshness policy.
-- scheduling = RuleCall FIFO by default.
-- visible CLI results = requested Node copies.
 
 [Previous: Generated Config Files](generated-config-files.md) | [README](../README.md) | [Next: Scheduler Protocol](schedulers.md)
