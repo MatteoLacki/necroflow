@@ -8,9 +8,11 @@ the body.
 ```python
 from necroflow import Resource, command, outputs, shell
 
+
 @command
-def run_sage(spectra: SpectraFile, fasta: Fasta, config: SageConfig,
-             threads: Resource[int] = 4):
+def run_sage(
+    spectra: SpectraFile, fasta: Fasta, config: SageConfig, threads: Resource[int] = 4
+):
     results_json, results_pin = outputs(SageResultsJson, SageResultsPin)
     shell("sage {config} -f {fasta} -o {workdir} {spectra}")
     return results_json, results_pin
@@ -35,9 +37,9 @@ outputs are declared only with `outputs(ConcreteNode)`.
 ```python
 @nf.command
 def align(
-    fastq: Fastq,                  # Node dependency
-    reference: Reference | str,    # mixed union: a Node or a plain value
-    min_quality: int = 20,         # plain config value with a default
+    fastq: Fastq,  # Node dependency
+    reference: Reference | str,  # mixed union: a Node or a plain value
+    min_quality: int = 20,  # plain config value with a default
 ):
     bam = nf.outputs(Bam)
     nf.shell("aligner -q {min_quality} {fastq} {reference} > {bam}")
@@ -47,8 +49,8 @@ def align(
 Inside a workflow:
 
 ```python
-P.a = align(P.fastq, P.fasta)                  # reference is a parent Node
-P.b = align(P.fastq, "hg38", min_quality=30)   # reference is just a string
+P.a = align(P.fastq, P.fasta)  # reference is a parent Node
+P.b = align(P.fastq, "hg38", min_quality=30)  # reference is just a string
 ```
 
 Calls that do not fit the signature fail while the graph is being built:
@@ -68,8 +70,9 @@ And a missing annotation fails earlier, at the decorator:
 
 ```python
 @nf.command
-def broken(fastq: Fastq, level):
-    ...
+def broken(fastq: Fastq, level): ...
+
+
 # TypeError: rule 'broken': inputs missing type annotations: ['level']
 ```
 
@@ -88,8 +91,9 @@ def run_sage(
     plugin: str | None = None,
 ):
     results = outputs(SageResults)
-    shell('sage --train-fdr {train_fdr} --test-fdr {test_fdr} {spectra} -o {results}')
+    shell("sage --train-fdr {train_fdr} --test-fdr {test_fdr} {spectra} -o {results}")
     return results
+
 
 P.results = run_sage(P, P.spectra)
 ```
@@ -119,9 +123,10 @@ def consume(source: Bam | str | None = None):
     shell("touch {result}" if source is None else "tool {source} > {result}")
     return result
 
-P.managed = consume(P, P.bam)   # P.bam is a parent dependency
+
+P.managed = consume(P, P.bam)  # P.bam is a parent dependency
 P.external = consume(P, "/data/external.bam")  # no parent dependency
-P.absent = consume(P)           # same call identity as consume(P, None)
+P.absent = consume(P)  # same call identity as consume(P, None)
 ```
 
 At call time, a managed `Node` is checked against the Node arms and must
@@ -156,6 +161,7 @@ def merge(bams: list[Bam]) -> MergedBam:
     shell("samtools merge {merged} {bams}")
     return merged
 
+
 P.merged = merge(P, sample_bams)
 ```
 
@@ -167,6 +173,7 @@ def merge(*bams: Bam, threads: Resource[int] = 1) -> MergedBam:
     merged = outputs(MergedBam)
     shell("samtools merge -@ {threads} {merged} {bams}")
     return merged
+
 
 P.merged = merge(P, bam0, bam1, threads=4)
 P.other = merge(P, *sample_bams, threads=4)
@@ -206,16 +213,19 @@ Bind every output to a real local name:
 ```python
 import necroflow as nf
 
+
 class Bam(nf.Node):
     filename = "aligned.bam"
+
 
 class Log(nf.Node):
     filename = "align.log"
 
+
 @nf.command
 def align(reads: str):
     bam, log = nf.outputs(Bam, Log)
-    nf.shell('aligner {reads} > {bam} 2> {log}')
+    nf.shell("aligner {reads} > {bam} 2> {log}")
     return bam, log
 ```
 
@@ -235,8 +245,10 @@ A rule with multiple declared outputs is one atomic RuleCall. Requesting either 
 def align(fastq: Fastq, ref: str):
     """Align reads with BWA-MEM, capturing the log."""
     bam, log = outputs(Bam, Log)
-    shell('bwa mem {ref} {fastq} > {bam} 2> {log}')
+    shell("bwa mem {ref} {fastq} > {bam} 2> {log}")
     return bam, log
+
+
 dag = DAG("nodes")
 P = Pipeline(dag)
 P.fastq = symlink(Fastq, config.path, pipeline=P)
@@ -252,19 +264,23 @@ Node subclasses form an inheritance hierarchy — a rule accepting `Bam` also ac
 ```python
 class SortedBam(Bam):
     """Coordinate-sorted BAM."""
+
     filename = "sorted.bam"
+
 
 @command
 def sort(bam: Bam):
     """Sort BAM by coordinate with samtools."""
     sorted_bam = outputs(SortedBam)
-    shell('samtools sort {bam} -o {sorted_bam}')
+    shell("samtools sort {bam} -o {sorted_bam}")
     return sorted_bam
+
+
 @command
 def quantify(bam: SortedBam, gene_model: str):  # only accepts sorted bam
     """Count reads per gene using featureCounts."""
     counts = outputs(Counts)
-    shell('featureCounts -a {gene_model} {bam} -o {counts}')
+    shell("featureCounts -a {gene_model} {bam} -o {counts}")
     return counts
 ```
 
@@ -303,27 +319,35 @@ class IndexedFilteredPrecursors(FilteredPrecursors, IndexedDataset):
 @command
 def filter_precursors(precursors: PrecursorTable):
     filtered_precursors = outputs(FilteredPrecursors)
-    shell('filter-mmappet {precursors} > {filtered_precursors}')
+    shell("filter-mmappet {precursors} > {filtered_precursors}")
     return filtered_precursors
+
+
 @command
 def index(dataset: FilteredPrecursors):
     indexed_filtered_precursors = outputs(IndexedFilteredPrecursors)
-    shell('index-mmappet {dataset} > {indexed_filtered_precursors}')
+    shell("index-mmappet {dataset} > {indexed_filtered_precursors}")
     return indexed_filtered_precursors
+
+
 @command
 def score(dataset: MmappetDataset):
     scores = outputs(Scores)
-    shell('score-mmappet {dataset} > {scores}')
+    shell("score-mmappet {dataset} > {scores}")
     return scores
+
+
 @command
 def query(dataset: IndexedDataset):
     report = outputs(Report)
-    shell('query-index {dataset} > {report}')
+    shell("query-index {dataset} > {report}")
     return report
+
+
 @command
 def import_any_mmappet(dataset: PrecursorTable | FilteredPrecursors):
     precursor_table = outputs(PrecursorTable)
-    shell('import-mmappet {dataset} > {precursor_table}')
+    shell("import-mmappet {dataset} > {precursor_table}")
     return precursor_table
 ```
 
@@ -390,6 +414,7 @@ A rule can keep its command inside its declaration:
 from necroflow import shell
 from necroflow import Resource, command, outputs
 
+
 @command
 def align(reads: Fastq, threads: Resource[int] = 4):
     bam = outputs(Bam)
@@ -434,7 +459,7 @@ Side effects happen whenever the graph is built, so this line is written by
 @nf.command
 def sort(bam: Bam):
     out = nf.outputs(Sorted)
-    Path("history.log").open("a").write("sorted\n")   # don't
+    Path("history.log").open("a").write("sorted\n")  # don't
     nf.shell("samtools sort {bam} -o {out}")
     return out
 ```
@@ -448,7 +473,9 @@ def make_sort(level):
         out = nf.outputs(Sorted)
         nf.shell(f"samtools sort -l {level} " "{bam} -o {out}")
         return out
+
     return sort
+
 
 make_sort(9)
 # TypeError: command captures undeclared closure values: ['level']
@@ -474,6 +501,7 @@ def plot(script: Script, table: Table):
     nf.shell("python {script} {table} {figure}")
     return figure
 
+
 P.script = nf.symlink(Script, "plot.py")
 P.figure = plot(P.script, P.table)
 ```
@@ -485,7 +513,8 @@ Prefer placeholders for values needing shell quoting.
 
 ```python
 def read_group(sample: str) -> str:
-    return "-R {sample}" if sample else ""      # still a placeholder, still quoted
+    return "-R {sample}" if sample else ""  # still a placeholder, still quoted
+
 
 @nf.command
 def align(fastq: Fastq, sample: str = "", sensitive: bool = False):
@@ -585,8 +614,10 @@ List and tuple artifact inputs support three forms. Order and duplicate inputs a
 class InputFile(nf.Node):
     filename = "input.txt"
 
+
 class Report(nf.Node):
     filename = "report.txt"
+
 
 @nf.command
 def analyse_files(files: list[InputFile]):
@@ -595,6 +626,7 @@ def analyse_files(files: list[InputFile]):
         raise ValueError("at least one input is required")
     nf.shell("analyse {files:flag=-f} > {report}")
     return report
+
 
 @nf.workflow
 def analysis(P, config):
@@ -687,8 +719,10 @@ retain their previous first-declaration deduplication behavior.
 def align(
     reads: Fastq,
     threads: nf.Resource[int] = 4,
-    ram: nf.Resource[int] = nf.memory_bytes("16G"),   # 16000000000; "16Gi" is 17179869184
-    gpu: nf.Resource[float] = 0.5,                    # fractional caps are fine
+    ram: nf.Resource[int] = nf.memory_bytes(
+        "16G"
+    ),  # 16000000000; "16Gi" is 17179869184
+    gpu: nf.Resource[float] = 0.5,  # fractional caps are fine
 ):
     bam = nf.outputs(Bam)
     nf.shell("aligner -t {threads} -m {ram} {reads} > {bam}")
@@ -696,8 +730,8 @@ def align(
 ```
 
 ```python
-P.a = align(P.reads_a, threads=8)    # override by keyword; folder as with 4
-P.b = align(P.reads_b, ram="32G")    # unit strings work too
+P.a = align(P.reads_a, threads=8)  # override by keyword; folder as with 4
+P.b = align(P.reads_b, ram="32G")  # unit strings work too
 
 align(P.reads_a, threads=4)
 # ValueError: conflicting resource requests (same call as P.a, which asked for 8)
@@ -723,7 +757,7 @@ tells `run --preflight` to check that the program is installed:
 @command
 def sort_bam(bam: Bam):
     sorted_bam = outputs(SortedBam)
-    shell("{tool:samtools} sort {bam} -o {sorted_bam}")   # runs: samtools sort ...
+    shell("{tool:samtools} sort {bam} -o {sorted_bam}")  # runs: samtools sort ...
     return sorted_bam
 ```
 
@@ -748,11 +782,13 @@ platform = "linux/amd64"
 ```python
 from necroflow import Docker, command, outputs
 
+
 @command(threads=1)
 def index(fasta: Reference, env: Docker):
     index = outputs(Index)
-    shell('{env}:salmon index --threads {threads} -t {fasta} -i {index}')
+    shell("{env}:salmon index --threads {threads} -t {fasta} -i {index}")
     return index
+
 
 def pipeline(p, cfg):
     salmon = Docker(**cfg["images"]["salmon"])
@@ -800,6 +836,7 @@ disambiguate a shadowed name, since shadowing is rejected outright.
 ```python
 from necroflow import symlink, workflow
 
+
 @workflow
 def build(P, config):
     P.fastq = symlink(Fastq, config["reads"])
@@ -844,6 +881,7 @@ and rebind intermediate Nodes:
 ```python
 from necroflow import workflow
 
+
 @workflow
 def text_pipeline(P, config):
     current = write_text(text=config["text"])
@@ -868,9 +906,11 @@ iteration should remain visible as a result, use a prefixed subpipeline view:
 ```python
 from necroflow import workflow
 
+
 @workflow
 def step_pipeline(P: Pipeline, source, step) -> None:
     P.result = process(source, mode=step)
+
 
 for i, step in enumerate(steps):
     step_pipeline(P.subpipeline(f"steps/{i}"), step_node, step)
@@ -913,10 +953,12 @@ Nodes to the same Pipeline:
 ```python
 import necroflow as nf
 
+
 @nf.workflow
 def add_alignment(P, config):
     P.fastq = nf.symlink(Fastq, config["path"])
     P.bam = align(P.fastq, ref=config["ref"])
+
 
 @nf.workflow
 def rna_pipeline(P, config):
@@ -970,13 +1012,13 @@ dag = DAG("results")
 P = Pipeline(dag)
 rna_pipeline(P, config)
 P.finish()
-print(P)                    # TGF DAG to stdout
-P.save("pipeline.txt")      # same render to a file
+print(P)  # TGF DAG to stdout
+P.save("pipeline.txt")  # same render to a file
 
-dag.save("dag.txt")         # works on DAG too
+dag.save("dag.txt")  # works on DAG too
 
 for node in P.nodes:
-    print(node.rule_call.resolve())   # fully-resolved shell command
+    print(node.rule_call.resolve())  # fully-resolved shell command
 ```
 
 ## Command declaration class

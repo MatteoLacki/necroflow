@@ -64,18 +64,20 @@ is checked by a test in `tests/test_cache_scenarios.py`.
 ```python
 @nf.command
 def make_text(word: str):
-    text = nf.outputs(Text)                 # text.txt
+    text = nf.outputs(Text)  # text.txt
     nf.shell("echo {word} > {text}")
     return text
 
+
 @nf.command
 def upper(text: Text):
-    up = nf.outputs(Upper)                  # upper.txt
+    up = nf.outputs(Upper)  # upper.txt
     nf.shell("tr a-z A-Z < {text} > {up}")
     return up
 
-P.text = make_text(P, word="hello")         # call A
-P.up   = upper(P, P.text)                   # call B
+
+P.text = make_text(P, word="hello")  # call A
+P.up = upper(P, P.text)  # call B
 ```
 
 **After the first run.** Both outputs were missing, so A ran, then B. On disk
@@ -143,8 +145,10 @@ A `Node` may define an optional `invalidator` callback next to `filename`. The c
 import hashlib
 from pathlib import Path
 
+
 def sha256_of_path(node):
     return hashlib.sha256(Path(node.config["path"]).read_bytes()).hexdigest()
+
 
 class ToolBinary(Node):
     filename = "tool.ready"
@@ -192,6 +196,7 @@ Ingest external files with `symlink(Type, path)` inside a workflow:
 
 ```python
 from necroflow import symlink, workflow
+
 
 @workflow
 def build(P, config):

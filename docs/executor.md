@@ -122,8 +122,7 @@ def scheduler(
     ready: list[RuleCall],
     remaining: list[RuleCall],
     available_resources: dict[str, int],
-) -> list[RuleCall]:
-    ...
+) -> list[RuleCall]: ...
 ```
 
 `ready` contains runnable calls. `remaining` contains every waiting or ready call: not done and not running. `available_resources` contains remaining capacity for capped resources. The executor consults the scheduler whenever at least one call is ready and no failure has stopped the run.

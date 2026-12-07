@@ -122,8 +122,11 @@ These have been true since the June refactors and are load-bearing design decisi
 ## Scheduler protocol (current — 3 arguments)
 
 ```python
-def my_scheduler(ready: list[RuleCall], remaining: list[RuleCall],
-                 available_resources: dict[str, int]) -> list[RuleCall]:
+def my_scheduler(
+    ready: list[RuleCall],
+    remaining: list[RuleCall],
+    available_resources: dict[str, int],
+) -> list[RuleCall]:
     """Return ready calls in priority order; executor submits from front."""
 ```
 
@@ -213,7 +216,7 @@ function: the body you wrote is the body that runs.
 @nf.command
 def align(fastq: Fastq, reference: Reference, min_quality: int = 20):
     bam, align_log = nf.outputs(Bam, AlignLog)  # returns this call's precreated Nodes
-    print(bam.path)                             # plain Python: runs on every align(...) call
+    print(bam.path)  # plain Python: runs on every align(...) call
     nf.shell("aligner -q {min_quality} {fastq} {reference} -o {bam} -l {align_log}")
     return bam, align_log
 ```

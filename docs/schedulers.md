@@ -11,8 +11,7 @@ def scheduler(
     ready: list[RuleCall],
     remaining: list[RuleCall],
     available_resources: dict[str, int],
-) -> list[RuleCall]:
-    ...
+) -> list[RuleCall]: ...
 ```
 
 - `ready`: calls whose parents are up to date and which are not running.

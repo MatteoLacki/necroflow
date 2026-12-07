@@ -31,6 +31,7 @@ quality-control subpipeline. The second is the simple sorting Pipeline:
 ```python
 from necroflow import DAG, Pipeline, symlink, workflow
 
+
 @workflow
 def qc_pipeline(Q: Pipeline, bam) -> None:
     Q.metrics = collect_metrics(bam)
@@ -155,7 +156,7 @@ an ordinary function: `async def` and generators (`yield`) are rejected with
 @nf.workflow
 def build(P, config):
     for path in config["paths"]:
-        yield nf.symlink(Fastq, path)     # TypeError at decoration
+        yield nf.symlink(Fastq, path)  # TypeError at decoration
 ```
 
 Every rule call checks that its selected Pipeline remains open before hashing
@@ -169,11 +170,11 @@ therefore receive external Nodes such as `reference` explicitly.
 A Node gets its provenance hash and path the moment the rule call that makes it returns:
 
 ```python
-S.fastq = symlink(Fastq, sample["reads"])   # the call runs here
+S.fastq = symlink(Fastq, sample["reads"])  # the call runs here
 
 S.fastq.provenance_hash  # 64 hex characters, already set
-S.fastq.path             # nodes/symlink_Fastq/<provenance_hash>/reads.fastq.gz
-S.fastq.path.exists()    # False: nothing has been written yet
+S.fastq.path  # nodes/symlink_Fastq/<provenance_hash>/reads.fastq.gz
+S.fastq.path.exists()  # False: nothing has been written yet
 ```
 
 So when `align(S.fastq, reference)` runs, both inputs already have their paths.
@@ -215,13 +216,13 @@ def align(fastq: Fastq, reference: Reference, min_quality: int = 20):
 these calls behave as follows:
 
 ```python
-align(S.fastq, reference)                    # fine: min_quality defaults to 20
-align(fastq=S.fastq, reference=reference)    # fine: same call, inputs by name
-align(S.fastq, reference, min_quality=30)    # fine: config is passed by keyword
+align(S.fastq, reference)  # fine: min_quality defaults to 20
+align(fastq=S.fastq, reference=reference)  # fine: same call, inputs by name
+align(S.fastq, reference, min_quality=30)  # fine: config is passed by keyword
 
-align(S.counts, reference)                   # TypeError: S.counts is not a Fastq
+align(S.counts, reference)  # TypeError: S.counts is not a Fastq
 align(S.fastq, reference, min_quality="hi")  # TypeError: min_quality expects int
-align(S.fastq, reference, quality=30)        # TypeError: no input called quality
+align(S.fastq, reference, quality=30)  # TypeError: no input called quality
 ```
 
 Each failure happens before any hashing, so no call is registered.
@@ -239,7 +240,7 @@ wrote them, so call style never changes the hash:
 a = align(S.fastq, reference, min_quality=30)
 b = align(reference=reference, min_quality=30, fastq=S.fastq)
 
-assert a == b   # same hashes, so the very same Nodes
+assert a == b  # same hashes, so the very same Nodes
 ```
 
 Your own `args` and `kwargs` are never modified.
@@ -425,12 +426,14 @@ Right: each output type has its own filename, so the paths differ.
 class Bam(Node):
     filename = "aligned.bam"
 
+
 class Log(Node):
     filename = "align.log"
 
+
 @command
 def align(reads: Fastq):
-    bam, log = outputs(Bam, Log)    # align/<hash>/aligned.bam and align/<hash>/align.log
+    bam, log = outputs(Bam, Log)  # align/<hash>/aligned.bam and align/<hash>/align.log
     ...
 ```
 
@@ -440,7 +443,7 @@ raises `ValueError` at the call, and renaming the variables does not help.
 ```python
 @command
 def align(reads: Fastq):
-    bam, bam_copy = outputs(Bam, Bam)    # both: align/<hash>/aligned.bam
+    bam, bam_copy = outputs(Bam, Bam)  # both: align/<hash>/aligned.bam
     ...
 ```
 
@@ -450,9 +453,10 @@ Fix: give the second output its own subclass and filename.
 class BamBackup(Bam):
     filename = "backup.bam"
 
+
 @command
 def align(reads: Fastq):
-    bam, bam_copy = outputs(Bam, BamBackup)    # aligned.bam and backup.bam
+    bam, bam_copy = outputs(Bam, BamBackup)  # aligned.bam and backup.bam
     ...
 ```
 
@@ -484,7 +488,7 @@ function: the body you wrote is the body that runs.
 @nf.command
 def align(fastq: Fastq, reference: Reference, min_quality: int = 20):
     bam, align_log = nf.outputs(Bam, AlignLog)  # returns this call's precreated Nodes
-    print(bam.path)                             # plain Python: runs on every align(...) call
+    print(bam.path)  # plain Python: runs on every align(...) call
     nf.shell("aligner -q {min_quality} {fastq} {reference} -o {bam} -l {align_log}")
     return bam, align_log
 ```
@@ -534,12 +538,14 @@ def sort_bam(bam: Bam):
     nf.shell("samtools sort {bam} -o {sorted_bam}")
     return sorted_bam
 
+
 @nf.command
 def sort_and_index(bam: Bam):
     index = nf.outputs(Index)
-    sorted_bam = sort_bam(bam)   # another command, called inside a body
+    sorted_bam = sort_bam(bam)  # another command, called inside a body
     nf.shell("samtools index {sorted_bam} -o {index}")
     return index
+
 
 sort_and_index(P.bam)
 # RuntimeError: commands cannot be called inside command declarations;
@@ -557,8 +563,8 @@ Repeating a call reruns the body, but the DAG hands back the Nodes it already
 has:
 
 ```python
-first = sort_bam(P.bam)    # body runs, call registered
-second = sort_bam(P.bam)   # body runs again, same call found
+first = sort_bam(P.bam)  # body runs, call registered
+second = sort_bam(P.bam)  # body runs again, same call found
 assert first is second
 ```
 
@@ -572,6 +578,7 @@ def sort_bam(bam: Bam, level: int = 6):
         raise ValueError(f"level must be 0-9, got {level}")
     nf.shell("samtools sort -l {level} {bam} -o {sorted_bam}")
     return sorted_bam
+
 
 sort_bam(P.bam, level=99)
 # ValueError: level must be 0-9, got 99
@@ -690,11 +697,11 @@ affect equality or hashing. Address fields must not be reassigned after creation
 Attribute and item assignment share one namespace:
 
 ```python
-P = Pipeline(dag)                # the root Pipeline
-S = P.subpipeline("samples/A")   # a view of P that adds the prefix "samples/A/"
+P = Pipeline(dag)  # the root Pipeline
+S = P.subpipeline("samples/A")  # a view of P that adds the prefix "samples/A/"
 node = symlink(Bam, "sample_A.bam", pipeline=S)
 
-S.bam = node                     # records the label "samples/A/bam" in P
+S.bam = node  # records the label "samples/A/bam" in P
 assert S.bam is S["bam"]
 assert S.bam is P["samples/A/bam"]
 ```
@@ -833,12 +840,12 @@ A rule call fixes where its outputs will live, but runs nothing:
 ```python
 S.bam, S.align_log = align(S.fastq, reference)
 
-S.bam.path            # nodes/align/<hash>/aligned.bam: already known
-S.bam.path.exists()   # False: nothing has run
+S.bam.path  # nodes/align/<hash>/aligned.bam: already known
+S.bam.path.exists()  # False: nothing has run
 # No command text yet. It is built on the first attempt, then cached on the call.
 
 dag.run()
-S.bam.path.exists()   # True
+S.bam.path.exists()  # True
 ```
 
 The executor's `Execution` object owns each active call's run `Phase`. A call whose parents are all done is settled: an up-to-date verdict makes it done at once, a missing or stale one makes it ready. Default FIFO ordering follows the order RuleCalls were registered. Custom schedulers receive ready calls, remaining (waiting or ready) calls, and available resource capacity. Executor retains dependency gates, resource admission, submission, retries, and state transitions.

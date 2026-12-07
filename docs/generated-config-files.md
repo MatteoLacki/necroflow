@@ -23,16 +23,17 @@ all the downstream command needs:
 ```python
 from necroflow import workflow
 
+
 @command
 def run_sage(spectra: Mzml, sage_config_path: str):
     sage_out = outputs(SageOut)
-    shell('sage --config {sage_config_path} --mzml {spectra} --out {sage_out}')
+    shell("sage --config {sage_config_path} --mzml {spectra} --out {sage_out}")
     return sage_out
+
+
 @workflow
 def pipeline(P: Pipeline, config: dict) -> None:
-    P.sage_out = run_sage(
-        P.spectra, sage_config_path=config["sage_config"]
-    )
+    P.sage_out = run_sage(P.spectra, sage_config_path=config["sage_config"])
 ```
 
 ```toml
@@ -50,21 +51,29 @@ copy rule and pass the resulting node downstream:
 ```python
 from necroflow import Node, Pipeline, command, outputs, workflow
 
+
 class SageConfig(Node):
     filename = "sage.json"
 
+
 class SageOut(Node):
     filename = "results.sage.tsv"
+
+
 @command
 def import_sage_config(path: str):
     sage_config = outputs(SageConfig)
-    shell('cp {path} {sage_config}')
+    shell("cp {path} {sage_config}")
     return sage_config
+
+
 @command
 def run_sage(spectra: Mzml, sage_config: SageConfig):
     sage_out = outputs(SageOut)
-    shell('sage --config {sage_config} --mzml {spectra} --out {sage_out}')
+    shell("sage --config {sage_config} --mzml {spectra} --out {sage_out}")
     return sage_out
+
+
 @workflow
 def pipeline(P: Pipeline, config: dict) -> None:
     P.sage_config = import_sage_config(path=config["sage_config"])
@@ -88,14 +97,18 @@ as `printf {config}`.
 import json
 import necroflow as nf
 
+
 class SageConfig(nf.Node):
     filename = "sage.json"
+
 
 @nf.command
 def run_sage(spectra: SageInputStaged, fasta: Fasta, sage_config: SageConfig):
     outdir = nf.outputs(SageRawOutdir)
     run_info = nf.outputs(SageRunInfo)
-    nf.shell("necromerge2-run-sage {spectra} {fasta} {outdir} {run_info} --config {sage_config}")
+    nf.shell(
+        "necromerge2-run-sage {spectra} {fasta} {outdir} {run_info} --config {sage_config}"
+    )
     return outdir, run_info
 ```
 

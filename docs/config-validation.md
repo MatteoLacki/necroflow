@@ -23,9 +23,11 @@ Python-only callers can use the same loader and validate in their own loop:
 ```python
 from necroflow import iter_job_configs
 
+
 def validate(config):
     if "sample" not in config:
         raise ValueError("missing required key: sample")
+
 
 for job in iter_job_configs("job.toml"):
     validate(job.config)
@@ -46,6 +48,7 @@ from pathlib import Path
 from cerberus import Validator
 
 schema = tomllib.loads(Path("schema.toml").read_text())
+
 
 def validate(config):
     validator = Validator(schema, allow_unknown=False)
