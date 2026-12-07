@@ -119,7 +119,9 @@ the source remains a dependency in the node store.
    threads, not `threads="all"`. Preserve retry policy with `@command(repeat=N)`
    if needed: at most N command attempts, stopping at the first success.
 5. Replace `@symlink_file` declarations and registry symlink rules with `symlink(Type, path)` in the workflow;
-   replace text rules with `@text_file` plus `outputs(...)`. Explicitly named
+   replace text rules and `@text_file` writers with `text_file(Type, text)` in the
+   workflow; generated rule names become `text_file_<TypeName>`, so cache paths
+   change. Explicitly named
    rules can use the corresponding `*_rule(...)` factories. Ingest external
    files as Nodes when their bytes must trigger stale detection; plain path
    strings track only their text. Preserve existing ingestion semantics deliberately.

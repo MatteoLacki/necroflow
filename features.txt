@@ -10,12 +10,12 @@ necroflow
 │   ├── Node typed output/edge/result selectors
 │   ├── RuleCall atomic identity, cache, state, execution, report, cleanup
 │   ├── Module-level rule declarations
-│   │   ├── shell command factory: command(cmd, Inputs(...), Outputs(...), name=...)
-│   │   ├── decorator sugar: @command(...)
-│   │   ├── built-in file helpers: @text_file / symlink(Type, path)
+│   │   ├── bare @command: typed signature, outputs(...) prefix, one shell(...), return outputs
+│   │   ├── @command(repeat=N, **constraints) execution options
+│   │   ├── built-in file helpers: text_file(Type, text) / symlink(Type, path)
 │   │   ├── explicit built-in factories: text_file_rule / symlink_file_rule
 │   │   ├── lint-clean name = outputs(Node) declarations
-│   │   ├── typed Inputs / Outputs
+│   │   ├── annotated signature is the complete input schema
 │   │   ├── filename-less abstract input contracts; explicit output filenames
 │   │   ├── scalar/config and mixed-value defaults with explicit Node dependencies
 │   │   ├── ordered tuple[Node, ...] variadic inputs
@@ -23,12 +23,13 @@ necroflow
 │   │   ├── multi-output rules
 │   │   ├── atomic co-output caching and execution per RuleCall
 │   │   ├── Constraints: threads, ram, custom resources
+│   │   ├── Resource[int|float|str] parameters: scheduling quantities outside identity
 │   │   ├── threads="all" reserves the full execution thread cap
 │   │   ├── repeat=N permits up to N subprocess attempts, including the first
 │   │   ├── built-in text_file rules for generated config files
 │   │   └── built-in symlink ingestion for content-tracked external inputs
 │   ├── Pipeline
-│   │   ├── references a shared DAG and owns fingerprint/shell compile policy
+│   │   ├── references a shared DAG and owns the shellpath
 │   │   ├── @workflow supplies scoped Pipeline ownership for rule(...) calls
 │   │   ├── explicit rule(P, ...) supported anywhere; overrides the scoped owner
 │   │   ├── nested workflows restore context; ordinary helpers inherit it
@@ -56,7 +57,7 @@ necroflow
 │   │   └── {constraint:name} forced constraint lookup
 │   ├── escaped literal shell braces via {{...}}
 │   ├── static shell templates
-│   ├── Python callbacks receiving resolved CommandArgs
+│   ├── ordinary Python in the body builds the template before shell(...)
 │   ├── configurable shellpath
 │   └── Docker execution via leading {env}: prefix
 │       ├── Docker(image@sha256, platform, run_args) config value
@@ -118,6 +119,7 @@ necroflow
 │   ├── explicit run subcommand
 │   ├── init subcommand
 │   │   └── canonical starter workflow scaffold
+│   ├── guide subcommand (packaged agent usage skill)
 │   ├── graph subcommand
 │   │   ├── --json machine-readable graph
 │   │   └── --dot Graphviz DOT text (pipe to `dot -Tsvg`)
@@ -133,6 +135,7 @@ necroflow
 │   │   ├── --nodes-dir
 │   │   └── --results-dir
 │   ├── execution options
+│   │   ├── --resources FILE: per-rule overrides, file > call > default, strict names
 │   │   ├── -c N / -c all (default: all CPUs)
 │   │   ├── --constraint
 │   │   ├── --keep-going
@@ -181,7 +184,8 @@ necroflow
 │   ├── job.log
 │   ├── run.toml runtime stats
 │   ├── graph.tgf ancestor DAG (Trivial Graph Format)
-│   └── provenance CLI display
+│   ├── provenance CLI display
+│   └── node-store cleaning documented as plain rm (no gc command)
 │
 ├── MCP server (optional, mcp extra)
 │   ├── console script: necroflow-mcp
@@ -193,13 +197,19 @@ necroflow
 │   ├── canonical workflow
 │   ├── packaged init template
 │   ├── CLI manual
-│   ├── caching manual
+│   ├── doctor manual
 │   ├── job TOML/grid manual
 │   ├── config validation manual
-│   ├── generated config files manual
 │   ├── rules/manual API docs
-│   ├── execution/scheduling docs
-│   └── release checklist
+│   ├── command-call lifecycle manual
+│   ├── generated config files manual
+│   ├── caching manual
+│   ├── output layout manual
+│   ├── executor manual
+│   ├── scheduler manual
+│   ├── development guide
+│   ├── release checklist
+│   └── packaged agent usage skill (necroflow guide)
 │
 ├── Packaging
 │   ├── pyproject setuptools package
@@ -213,7 +223,3 @@ necroflow
 │
 └── Not implemented
     └── cluster / cloud backends
-
-Inline commands: bare @command; outputs -> command string/nested def -> return.
-Resource[int]: keyword scheduling quantities outside both hashes.
---resources FILE: per-rule overrides, file > call > default, strict name checking.

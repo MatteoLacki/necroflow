@@ -19,10 +19,9 @@ def run_sage(spectra: SpectraFile, fasta: Fasta, config: SageConfig,
     return results_json, results_pin
 ```
 
-Existing executable declarations keep their hashes. Migrating old syntax changes
-recipe and provenance hashes: executable declarations hash their Python body,
-not the old template or callback representation. Built-in text-file and symlink
-helpers retain their internal recipes and remain supported.
+The body is not part of a call's identity. The provenance hash covers the rule's
+name and location, its arguments and its parents; the registered template is
+stored as the call's recipe and compared at run time (see [Caching](caching.md)).
 
 The decorator form executes ordinary Python during graph construction.
 
@@ -603,7 +602,7 @@ The same pattern is useful for format families. Define a base `Node` for the
 format contract, then make every concrete output subclass it. Downstream rules
 can accept the base class when they only care that the input is a valid member
 of that family. A `Node` whose `filename` is `None` is input-only:
-using it in `outputs(...)` or `Outputs(...)` raises `TypeError` when the Command is
+using it in `outputs(...)` raises `TypeError` when the Command is
 declared. Every concrete output type must resolve to a non-`None` filename;
 necroflow does not infer one from the output variable or mapping key.
 

@@ -43,7 +43,7 @@ When a module grows a second conceptual domain, extract it:
 State transitions belong on the object that owns the state.
 - `call.discard_commit()`, `call.is_committed`, `call.read_dependencies()` → on `RuleCall`
 - Per-run state (`Phase`) belongs to the executor's `Execution`; cache verdicts to `ExecutionPlan`
-- `rule.resources` → on `Rule`
+- `rule.resources` → on `Command`
 - Free functions in `executor.py` that operated on node internals were moved to methods
 
 ### Ordered registries before derived schedulers

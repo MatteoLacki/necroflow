@@ -48,9 +48,9 @@ An undeclared shell placeholder fails when its command is called, before executi
 
 An input/output name may not collide with `workdir`, with a constraint the rule
 declares, or with `threads` (every rule carries an implicit `threads=1` even without
-`Constraints(...)`). Declaring `Inputs(threads=int)` on a rule constrained with
-`Constraints(threads=8)` — or with no constraints at all — raises `ValueError` when
-the `@command`/`Rule` runs, not at call time. There is no shadowing: rename the
+declaring it). A plain `threads: int` parameter or an output named `threads` raises
+`ValueError` when `@command` decorates the function, not at call time; declare
+`threads: Resource[int] = N` instead. There is no shadowing: rename the
 input/output, or the constraint.
 
 ## Rules of the game
@@ -67,24 +67,19 @@ input/output, or the constraint.
 
 ## Built-in file rules
 
-Ingest files directly in workflows; declare text generation with `@text_file`:
+Ingest files and write generated text directly in workflows:
 
 ```python
 import necroflow as nf
 
-@nf.text_file
-def sage_config(text: str):
-    config = nf.outputs(SageConfig)
-    return config
-
 @nf.workflow
 def build(P, config):
     P.fastq = nf.symlink(Fastq, config["reads"])
-    P.config = sage_config(text=config["sage_config"])
+    P.config = nf.text_file(SageConfig, config["sage_config"])
 ```
 
 Outside workflows, use `symlink(Fastq, path, pipeline=P)`. The old
 `@symlink_file` decorator is removed. `symlink_file_rule(...)` supports explicit
 rule/input/output names; `text_file_rule(name, Type, encoding="utf-16")` supports
-non-default text encodings. `@text_file` is bare-decorator-only. Text content
+non-default text encodings. Text content
 participates in normal config hashing; neither built-in needs a user shell command.

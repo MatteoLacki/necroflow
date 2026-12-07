@@ -126,8 +126,9 @@ writer declaration, and replace `write_config(text=value)` with
 so migrating old declarations changes cache paths.
 `text_file_rule(name, output, input_name="text")` remains available for explicitly
 named rules.
-The text value participates in the node fingerprint, and the built-in writer
-recipe (`necroflow.text_file/v1`) is hashed in place of shell command text.
+The text value enters the provenance hash as an argument, and the built-in writer
+identity (`necroflow.text_file/v1`) is recorded as the recipe in place of shell
+command text.
 
 ## Updating one config from another
 
