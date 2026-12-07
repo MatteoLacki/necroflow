@@ -40,7 +40,7 @@ These have been true since the June refactors and are load-bearing design decisi
   consumed hash from another hasher counts as missing, so switching hashers reruns each consumer
   once and can never produce a false match. Output hashes use the call's own `threads`; planning
   uses the `-c` cap before anything runs and only the free threads mid-run.
-- **The provenance hash names directories; the recipe is compared.** Identity format v5 hashes
+- **The provenance hash names directories; the recipe is compared.** It hashes
   framed canonical values into paths `{rule}/{provenance_hash}/{filename}`: rule name and location
   (`Command.location`), arguments by position with defaults filled in, and parents by provenance
   hash plus output position. The recipe (unfilled template or built-in recipe identity, parameter
@@ -92,6 +92,9 @@ These have been true since the June refactors and are load-bearing design decisi
   and both fall back to physical copies. Linux copies use destination permission policy
   without preserving source ACLs, ownership, or extended attributes.
   `manifest.toml` records each visible path, canonical origin node key, and content hash.
+  Each publication is a new snapshot folder `results/<job>/<UTC time>/`, built hidden and
+  renamed into place, with the `latest` symlink switched atomically; a run whose manifest
+  matches `latest`'s publishes nothing and only rewrites `latest/execution.toml`.
 - **Filename-less Node subclasses are input-only.** A `Node` with `filename = None` may be
   used as a fixed, union, or variadic input contract, but every Command output must resolve to an
   explicit filename. Command declaration rejects filename-less outputs; output names are not fallbacks.

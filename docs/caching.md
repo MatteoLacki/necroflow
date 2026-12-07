@@ -12,12 +12,28 @@ nodes/
 
 results/
   experiment__hg38__bwa/
-    {node_name}/{file}             ← copies of requested node outputs only
-    manifest.toml                  ← paths, origin node keys, and content hashes
-    execution.toml                 ← per-job rule-call summary and timings
+    2026-12-05T06-02-35Z/          ← one snapshot per publication, named by UTC time
+      {node_name}/{file}           ← copies of requested node outputs only
+      manifest.toml                ← paths, origin node keys, and content hashes
+      execution.toml               ← per-job rule-call summary and timings
+    2026-12-07T05-30-12Z/          ← a later run whose outputs differed
+      ...
+    latest -> 2026-12-07T05-30-12Z ← symlink to the newest snapshot
   experiment__hg38__bowtie2/
     ...
 ```
+
+Each run that publishes different outputs adds a snapshot; earlier snapshots
+are never touched, so a rerun after an edit cannot overwrite the results you
+had. A run whose outputs match the newest snapshot's manifest (same labels,
+origins, and content hashes) adds no snapshot; its `execution.toml` replaces
+the one in `latest`. Snapshots are never deleted automatically: remove old ones
+with `rm -r` like anything else. A name already taken within the same second
+gets a `-2`, `-3`, … suffix.
+
+Results published before snapshots existed (directly in the job folder, listed
+by a `manifest.toml` there) are deleted on the first publication of a snapshot;
+other files in the job folder are left alone.
 
 Grid combo labels default to a short, deduplicated form (`--long-names` restores
 full nested parameter paths like `experiment__ref+hg38__aligner+bwa`); see
@@ -34,15 +50,17 @@ do not preserve source ACLs, ownership, or extended attributes. New permissions
 derive from the source mode and destination umask/default ACL, so result
 publication does not require support for the source filesystem's ACLs.
 
-If copying fails, temporary outputs are removed and previously published results
-and their manifest remain intact. The error identifies the destination; completed
-nodes stay cached so a subsequent invocation can retry publication.
+A snapshot is built in a hidden folder and renamed into place only when every
+copy succeeded; `latest` is then switched atomically. If copying fails, the
+hidden folder is removed and `latest` still points at the previous snapshot.
+The error names the result that failed; completed nodes stay cached so a
+subsequent invocation can retry publication.
 
 ```text
-results/experiment__hg38__bwa/counts/counts.txt
+results/experiment__hg38__bwa/latest/counts/counts.txt
 ```
 
-`manifest.toml` identifies every owned result and its canonical source:
+Each snapshot's `manifest.toml` identifies every result and its canonical source:
 
 ```toml
 [outputs.counts]
@@ -58,7 +76,7 @@ for a runnable example.
 
 ## Caching
 
-Each call is addressed by one SHA-256 `provenance_hash` (identity format v5).
+Each call is addressed by one SHA-256 `provenance_hash`.
 It covers what the call is asked to do, never how the rule does it:
 
 - the rule name and location (`module.qualname` of a decorated function; built-in
@@ -86,9 +104,6 @@ rule or moving it to another module moves all its calls; old folders stay until
 removed (see [Cleaning the node store](cli.md#cleaning-the-node-store)). Two
 branches sharing one `nodes/` directory that define a rule differently write to
 the same folders and may overwrite each other's results.
-
-V5 paths intentionally break compatibility with earlier layouts. Old cache
-directories are not probed, migrated, or reused.
 
 During path resolution, necroflow validates generated paths against the filesystem's `NAME_MAX` and `PATH_MAX` limits. If a rule name, filename, output directory, or complete generated path would exceed those limits, path resolution fails before execution starts.
 

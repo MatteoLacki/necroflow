@@ -351,7 +351,7 @@ records mixed plain values as named diagnostic type/value representations;
 those representations are not the identity encoding.
 
 The hash is exactly 64 lowercase hexadecimal characters, and its domain names
-the identity format (`IDENTITY_FORMAT`, now `v5`). The policy is
+the identity format (`IDENTITY_FORMAT`). The policy is
 framework-owned; there is no custom hashing hook.
 
 ## 6. Relative and absolute paths are derived
