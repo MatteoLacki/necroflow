@@ -167,7 +167,7 @@ our wrapper's publication step. See the
 [Pydra cache documentation](https://nipype.github.io/pydra/explanation/hashing-caching.html),
 [workflow output collection](https://github.com/nipype/pydra/blob/1.0a11/pydra/compose/workflow.py),
 [example export code](examples/pydra_canonical/pipeline.py), and
-[Necroflow storage documentation](docs/caching.md).
+[Necroflow storage documentation](docs/outputs.md).
 
 ### Hash algorithm versus cache identity
 

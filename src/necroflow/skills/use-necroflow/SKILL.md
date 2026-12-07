@@ -131,6 +131,6 @@ Failed-command logs live in the call workdir's `.rip/job.log`.
 ## Further reference
 
 In the source repository, consult `docs/rules.md`, `docs/job-toml.md`,
-`docs/caching.md`, `docs/doctor.md`, and `docs/cli.md` for detailed semantics.
+`docs/outputs.md`, `docs/caching.md`, `docs/doctor.md`, and `docs/cli.md` for detailed semantics.
 Repository entry point `AGENTS.md` routes contributors to framework internals
 and task-specific skills. Use installed code/docstrings to resolve API drift.

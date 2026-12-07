@@ -164,7 +164,7 @@ The same pipeline can also be assembled and executed from Python directly; see [
 
 ## Where outputs live
 
-`DAG("some-dir")` writes real lineage-addressed node outputs directly under that directory. The CLI defaults to a split layout: canonical cached outputs under `nodes/`, plus per-job copies and `manifest.toml` files under `results/`. Linux and macOS opportunistically use filesystem copy-on-write cloning, so only requested outputs can require additional physical storage. See [Where outputs live and caching](docs/caching.md) for the full layout.
+`DAG("some-dir")` writes real lineage-addressed node outputs directly under that directory. The CLI defaults to a split layout: canonical cached outputs under `nodes/`, plus per-job copies and `manifest.toml` files under `results/`. Linux and macOS opportunistically use filesystem copy-on-write cloning, so only requested outputs can require additional physical storage. See [Where outputs live](docs/outputs.md) for the full layout.
 
 
 ## Examples
@@ -174,7 +174,8 @@ or copy it with `necroflow init my-workflow`.
 
 ## Manual
 
-- [Where outputs live and caching](docs/caching.md)
+- [Where outputs live](docs/outputs.md)
+- [Caching](docs/caching.md)
 - [Command-line interface](docs/cli.md)
 - [Job TOML and parameter grids](docs/job-toml.md)
 - [Config validation](docs/config-validation.md)

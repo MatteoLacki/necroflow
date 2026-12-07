@@ -1,0 +1,81 @@
+# Where Outputs Live
+
+[Previous: README](../README.md) | [README](../README.md) | [Next: Caching](caching.md)
+
+`DAG("some-dir")` writes the real lineage-addressed node outputs directly under that directory. The CLI defaults to a split layout: hashed node outputs under `nodes/`, plus one user-facing subfolder per job/grid combo under `results/`. That subfolder is
+named after the job config file. For example, this one, using
+[parameter grids](job-toml.md#parameter-grids):
+
+```toml
+# experiment.toml
+".pipeline" = "pipeline.py:rna_pipeline"
+ref__grid = ["hg38", "mm10"]
+aligner__grid = ["bwa", "bowtie2"]
+```
+
+gives:
+
+```
+nodes/
+  {rule}/{provenance_hash}/{file}  ← canonical node outputs
+
+results/
+  experiment__hg38__bwa/
+    2026-12-05T06-02-35Z/          ← one snapshot per publication, named by UTC time
+      {node_name}/{file}           ← copies of requested node outputs only
+      manifest.toml                ← paths, origin node keys, and content hashes
+      execution.toml               ← per-job rule-call summary and timings
+    2026-12-07T05-30-12Z/          ← a later run whose outputs differed
+      ...
+    latest -> 2026-12-07T05-30-12Z ← symlink to the newest snapshot
+  experiment__hg38__bowtie2/
+    ...
+```
+
+Each run that publishes different outputs adds a snapshot; earlier snapshots
+are never touched, so a rerun after an edit cannot overwrite the results you
+had. A run whose outputs match the newest snapshot's manifest (same labels,
+origins, and content hashes) adds no snapshot; its `execution.toml` replaces
+the one in `latest`. Snapshots are never deleted automatically: remove old ones
+with `rm -r` like anything else. A name already taken within the same second
+gets a `-2`, `-3`, … suffix, for example `2026-12-07T05-30-12Z`, then
+`2026-12-07T05-30-12Z-2`, then `2026-12-07T05-30-12Z-3`.
+
+Results published before snapshots existed (directly in the job folder, listed
+by a `manifest.toml` there) are deleted on the first publication of a snapshot;
+other files in the job folder are left alone.
+
+Grid combo labels default to a short, deduplicated form (`--long-names` restores
+full nested parameter paths like `experiment__ref+hg38__aligner+bwa`); see
+[Job TOML and Parameter Grids](job-toml.md).
+
+Only the **requested** outputs (defaults to pipeline sinks) are copied —
+intermediate ancestors are excluded. On Linux, Necroflow uses GNU
+`cp -R -P --preserve=links,timestamps --reflink=auto`; on macOS it uses
+`cp -a -c`. Both opportunistically
+create copy-on-write clones and fall back to physical copying when cloning is
+unavailable.
+
+A snapshot appears only once all its results have been copied. If copying fails,
+`latest` keeps pointing at the previous snapshot, the error names the result that
+failed, and the next run retries.
+
+```text
+results/experiment__hg38__bwa/latest/counts/counts.txt
+```
+
+Each snapshot's `manifest.toml` identifies every result and its canonical source:
+
+```toml
+[outputs.counts]
+path = "counts/counts.txt"
+origin_node_key = "count/<provenance_hash>/counts.txt"
+content_hash = "blake3:<64 lowercase hexadecimal characters>"
+```
+
+The key (`counts`) matches `P.counts = count(...)` in the workflow function.
+
+See `examples/necroalchemy_grid.toml` and `examples/necroalchemy_factory.py`
+for a runnable example.
+
+[Previous: README](../README.md) | [README](../README.md) | [Next: Caching](caching.md)
