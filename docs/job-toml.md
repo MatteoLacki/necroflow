@@ -4,6 +4,7 @@
 
 ## Job TOML format
 
+An toml-based job config,
 ```toml
 # job.toml
 # required — path resolved from the directory where necroflow is invoked
@@ -16,6 +17,8 @@
 ref    = "hg38"
 sample = "NA12878"
 ```
+
+should be executed with
 
 ```bash
 necroflow run job.toml
@@ -38,9 +41,8 @@ TOML file to give it a distinct name.
 
 ## Parameter grids
 
-Any TOML key ending in `__grid` is expanded into a Cartesian product of all
-combinations. Result-folder labels are derived deterministically from nested
-parameter paths and their concrete values.
+**A grid is a product of possibilities.** List the options for each parameter and
+necroflow runs every combination of them, all from one job file:
 
 ```toml
 # experiment.toml
@@ -49,13 +51,25 @@ ref__grid     = ["hg38", "mm10"]
 aligner__grid = ["bwa", "bowtie2"]
 ```
 
-```bash
-necroflow run experiment.toml
-```
+This is 2 references × 2 aligners = 4 runs:
 
-By default this produces four pipelines with short, deduplicated labels:
-`experiment__hg38__bwa`, `experiment__hg38__bowtie2`, `experiment__mm10__bwa`,
-`experiment__mm10__bowtie2`. A parameter's value is written bare, without its
+| Run (result folder) | `ref` | `aligner` |
+|---|---|---|
+| `experiment__hg38__bwa` | `hg38` | `bwa` |
+| `experiment__hg38__bowtie2` | `hg38` | `bowtie2` |
+| `experiment__mm10__bwa` | `mm10` | `bwa` |
+| `experiment__mm10__bowtie2` | `mm10` | `bowtie2` |
+
+Options multiply: one more line, `min_quality__grid = [10, 20, 30]`, makes it
+2 × 2 × 3 = 12 runs. Work that runs have in common is done only once, because they
+share one DAG.
+This is useful for exploring different pipeline parameters during pipeline construction
+and pipeline evaluation as such.
+
+Any TOML key ending in `__grid` is such a list; each run sees the key without the
+suffix, holding one of the values.
+
+Result-folder labels are short and deduplicated. A parameter's value is written bare, without its
 key, whenever that value set cannot be confused with any other grid parameter's;
 otherwise the shortened key name is kept as a `key=value` prefix to disambiguate.
 Two nested parameter paths that shorten to the same trailing key name (e.g.
