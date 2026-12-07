@@ -151,6 +151,13 @@ with the same requirement. A workflow must be
 an ordinary function: `async def` and generators (`yield`) are rejected with
 `TypeError`, because their bodies would run later, outside the active Pipeline.
 
+```python
+@nf.workflow
+def build(P, config):
+    for path in config["paths"]:
+        yield nf.symlink(Fastq, path)     # TypeError at decoration
+```
+
 Every rule call checks that its selected Pipeline remains open before hashing
 or registering it. A view uses its root's construction state, DAG, and shell policy.
 Every Node input must belong to `S.dag`. Nodes from another Pipeline sharing that
@@ -313,11 +320,13 @@ call is asked to do, never how the rule does it:
 In pictures, for the `align` call:
 
 ```text
-  rule name and location ("align", "workflow.align") ─┐
-  argument 1: parent S.fastq   (provenance_hash, output 0) ├─► SHA-256 ─► provenance_hash
-  argument 2: parent reference (provenance_hash, output 0) │                   │
-  argument 3: 20 (min_quality, default filled in)        ─┘                   ▼
-                                      nodes/align/<provenance_hash>/aligned.bam
+  rule name and location ("align", "workflow.align") ───────┐
+  argument 1: parent S.fastq   (provenance_hash, output 0) ─┤
+  argument 2: parent reference (provenance_hash, output 0) ─┼─► SHA-256 ─► provenance_hash
+  argument 3: 20 (min_quality, default filled in) ──────────┘
+                                                                                  │
+                                                                                  ▼
+                                                              nodes/align/<provenance_hash>/aligned.bam
 
   Not hashed: the body or template, input and output types, parameter names,
   shell path, container policy, labels and prefixes, resource requests, `repeat`.
@@ -608,6 +617,11 @@ Requirements from all root Pipelines sharing the DAG accumulate.
 Planning begins inside `dag.run()` under the node-store lock.
 It converts requested Nodes to owning RuleCalls, follows `parent_calls`, and preserves insertion order from `DAG.calls`.
 Requesting one co-output activates the complete RuleCall; only later CLI result copying remains Node-selective.
+
+A call is **active** if a requested output needs it: the call producing it and all
+its ancestors. The rest are inactive. An inactive call that already has a folder on
+disk is an **orphan**: it never runs, and `autoclean` may remove it (see
+[Executor](executor.md#required-closure-and-orphans)).
 
 `planning.plan_execution()` partitions active and orphan RuleCalls, then walks the active calls once in registration order, which is topological by construction.
 A call that will be rebuilt leaves its active descendants open, with reason `parent_will_run`, until it finishes and its bytes can be checked. A descendant is decided at once only when a reason of its own already settles it: missing outputs, forced invalidation, an incomplete last run, or a changed recipe. Verdicts and reasons live in the returned `ExecutionPlan`, never on the RuleCall.
