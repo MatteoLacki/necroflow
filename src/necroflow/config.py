@@ -148,11 +148,6 @@ def iter_job_configs(
     ):
         config_dict = _resolve_extends(config_dict)
         pipeline_spec = config_dict.get(".pipeline")
-        if ".fingerprint" in config_dict:
-            raise ValueError(
-                f"job TOML {job_path} uses removed '.fingerprint' metadata; "
-                "fingerprinting is framework-owned"
-            )
         if require_pipeline and not pipeline_spec:
             raise ValueError(f"job TOML {job_path} has no '.pipeline' key")
         request_labels = _request_labels(config_dict.get(".requests"), job_path)

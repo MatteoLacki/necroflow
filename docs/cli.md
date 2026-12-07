@@ -132,8 +132,6 @@ Users can define reporters that send these summaries to task queues or web UIs.
 The callback runs synchronously in the CLI process, so a queue integration
 should enqueue work there and return promptly.
 
-Fingerprinting is framework-owned. A job containing `.fingerprint` is rejected.
-
 ## Agent usage guide
 
 ```bash

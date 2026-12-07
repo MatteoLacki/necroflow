@@ -1595,20 +1595,6 @@ def test_provenance_reports_the_stored_identity(tmp_path, factory_file, capsys):
     assert f"provenance_hash = {provenance_hash}" in captured
 
 
-def test_job_custom_fingerprint_is_rejected(tmp_path, factory_file):
-    fingerprint_file = tmp_path / "fingerprint.py"
-    fingerprint_file.write_text("def fingerprint(args):\n" "    return 'b' * 64\n")
-    job = tmp_path / "job.toml"
-    job.write_text(
-        f'".pipeline" = "{factory_file}:factory"\n'
-        f'".fingerprint" = "{fingerprint_file}:fingerprint"\n'
-        'v = "hello"\n'
-    )
-
-    with pytest.raises(SystemExit, match="removed '.fingerprint'"):
-        main(["outputs", "--nodes-dir", str(tmp_path / "nodes"), str(job)])
-
-
 def test_outputs_shellpath_matches_run_shellpath_paths(tmp_path, factory_file, capsys):
     shell = shutil.which("sh") or "/bin/sh"
     job = tmp_path / "job.toml"

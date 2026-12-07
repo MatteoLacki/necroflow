@@ -5,6 +5,7 @@
 ## Job TOML format
 
 ```toml
+# job.toml
 # required — path resolved from the directory where necroflow is invoked
 ".pipeline" = "path/to/factory.py:function_name"
 
@@ -16,12 +17,15 @@ ref    = "hg38"
 sample = "NA12878"
 ```
 
+```bash
+necroflow run job.toml
+```
+
 Keys starting with `.` are necroflow metadata and are stripped before the dict
 reaches the workflow. User config can freely use names such as `pipeline` or `request`.
 The loaded callable must have the shape `build_workflow(P: Pipeline, config: dict) ->
 None`. Necroflow constructs `P` with `--nodes-dir` and `--shellpath` before
-invoking the workflow. Fingerprinting is framework-owned; `.fingerprint` is
-rejected rather than forwarded.
+invoking the workflow.
 
 `.requests` must be an array of strings. Each string is an exact Pipeline label;
 labels may be canonical relative POSIX paths such as `dataset/qc`. The visible
@@ -30,8 +34,7 @@ result is then nested at `results/<job>/latest/dataset/qc/<filename>`.
 Job names must be unique within one CLI invocation. Two files such as
 `sample_a/job.toml` and `sample_b/job.toml` both produce the name `job` and are
 rejected before execution. The error names both source files; rename one job
-TOML file to give it a distinct name. Existing results from an earlier invocation
-may still be replaced when rerunning a job.
+TOML file to give it a distinct name.
 
 ## Parameter grids
 
@@ -40,9 +43,14 @@ combinations. Result-folder labels are derived deterministically from nested
 parameter paths and their concrete values.
 
 ```toml
+# experiment.toml
 ".pipeline"   = "factory.py:factory"
 ref__grid     = ["hg38", "mm10"]
 aligner__grid = ["bwa", "bowtie2"]
+```
+
+```bash
+necroflow run experiment.toml
 ```
 
 By default this produces four pipelines with short, deduplicated labels:

@@ -40,8 +40,6 @@ from the hash.
 The provenance hash canonically supports ordinary scalar values,
 paths, dates/times, sequences, string-keyed mappings, and sets. Unsupported
 custom objects fail with a diagnostic identifying the config field.
-Fingerprint policy is framework-owned; custom fingerprint providers and the
-`.fingerprint` job key are not supported.
 
 Renaming a rule or moving it to another module moves all its calls to new
 folders; old folders stay until
