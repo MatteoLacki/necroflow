@@ -71,10 +71,10 @@ def pipeline(P: Pipeline, config: dict) -> None:
     P.sage_out = run_sage(P.spectra, P.sage_config)
 ```
 
-This keeps the config as a normal upstream artifact. If in-place edits to the
-source config should invalidate downstream work, add a `Node.invalidator` to
-the imported config type that reads the copied config content, or make the config
-producer itself a necroflow rule.
+This keeps the config as a normal upstream artifact, but the copy is a snapshot:
+later edits to the source file go unnoticed. If they should rerun downstream work,
+use `symlink(SageConfig, config["sage_config"])` instead of the copy rule; see
+[external dataset ingestion](caching.md#external-dataset-ingestion).
 
 ## Generated config files
 

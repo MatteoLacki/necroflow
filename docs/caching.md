@@ -165,9 +165,20 @@ After success, each consumer records `consumed_hash` for every parent Node in `d
 
 ## Content hashers
 
-Output bytes are hashed by a pluggable hasher: BLAKE3 by default, `sha256` built in, or a local class via `--hasher file.py:Class` (a `name` attribute plus `hash_path(path, threads) -> hex`). Every stored digest is tagged `<name>:<hex>`, so a digest is only ever compared with one made by the same hasher. After switching hashers, each consumer's old consumed hash counts as missing and the consumer reruns once; it cannot be mistaken for a match.
+Output bytes are hashed by a pluggable hasher: BLAKE3 by default, `sha256` built in, or a local class with a `name` attribute and `hash_path(path, threads) -> hex`. Choose one with the [`necroflow` command-line](cli.md) option `--hasher`, e.g. `necroflow run --hasher sha256 job.toml` or `necroflow run --hasher file.py:Class job.toml`. Every stored digest is tagged `<name>:<hex>`, so a digest is only ever compared with one made by the same hasher. After switching hashers, each consumer's old consumed hash counts as missing and the consumer reruns once; it cannot be mistaken for a match.
 
 Hashing uses threads without oversubscribing: a call's outputs are hashed with that call's own `threads` resource, which it still holds while being completed; hashes taken while planning, before anything runs, and when copying results, after everything has finished, use the full `-c` cap; parents rehashed mid-run use only the threads no running call holds. BLAKE3 splits each file across those threads; `sha256` ignores them.
+
+```python
+@nf.command
+def align(fastq: Fastq, ref: str, threads: nf.Resource[int] = 4):
+    bam = nf.outputs(Bam)
+    nf.shell("bwa mem -t {threads} {ref} {fastq} > {bam}")
+    return bam
+```
+
+With `necroflow run -c 16 job.toml`, `bam` is hashed with 4 threads once `align`
+has produced it, while hashes taken during planning or result copying may use all 16.
 
 Current hashes use `.rip/{filename}.hash` as a fast path. The stored digest is trusted only while the output's stat signature (size, mtime, ctime, and inode of the output and every entry below it) equals the one recorded in `.rip/{filename}.stat`; otherwise current bytes are hashed. Hashes are memoized during one invocation. Real runs and dry runs, which hold the node-store lock, write such a fresh digest back unless the output changed while it was hashed, so an edited parent is read once rather than on every run. Edits that restore an old mtime are still detected, because ctime cannot be set by user tools.
 
@@ -211,15 +222,8 @@ needed, the caller has to bake a distinguishing token (a version tag, a date,
 a checksum) into the rule's own config themselves — necroflow does not derive
 one from file content automatically.
 
-Do not ingest with a plain copy (`cp {path} {output}`) expecting the same
-detection: copying freezes the content at that moment, and nothing ever
-revisits the original path again, so a later edit to the source file goes
-unnoticed. Use `ln -s`, not `cp`, when the goal is to detect upstream changes.
-(A `cp` import is still the right choice for the *config-file* case in
-[Generated Config Files](generated-config-files.md#external-config-files),
-where the accompanying `Node.invalidator` explicitly re-reads the original
-path on every classification — that pattern doesn't rely on the symlink/mtime
-trick at all.)
+Do not ingest with `cp`: the copy freezes the content, so later edits to the
+original go unnoticed.
 
 ## Concurrency
 
