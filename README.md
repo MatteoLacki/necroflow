@@ -50,28 +50,20 @@ def rna_pipeline(P: nf.Pipeline, config: dict) -> None:             #
 
 Pipeline `P` gathers user-requestable artifacts.
 
-
-## Reusable subpipelines
+It is easy to reuse rules and entire workflows in other workflows.
 
 `P.subpipeline(prefix)` returns a view over the same Pipeline. Assignments through the view are registered on the root with the prefix, while rule identity and DAG deduplication remain unchanged:
 
 ```python
+# cohort.py
 import necroflow as nf
+from pipeline import rna_pipeline
+
 
 @nf.workflow
-def sample_pipeline(P: Pipeline, reference, sample: dict) -> None:
-    P.fastq = symlink(Fastq, sample["reads"])
-    P.bam = align(P.fastq, ref=reference)
-    P.counts = count(P.bam, gene_model=sample["gene_model"])
-
-@nf.workflow
-def cohort_pipeline(P: Pipeline, config: dict) -> None:
+def cohort_pipeline(P: nf.Pipeline, config: dict) -> None:
     for sample in config["samples"]:
-        sample_pipeline(
-            P.subpipeline(f"samples/{sample['name']}"),
-            config["reference"],
-            sample,
-        )
+        rna_pipeline(P.subpipeline(f"samples/{sample['name']}"), config | sample)
 ```
 
 The resulting labels include `samples/A/bam` and `samples/A/counts`. 
@@ -140,8 +132,7 @@ every location is known before anything runs. The same call always maps to the
 same folder and is done only once, also when many pipelines share it; changing an
 argument gives a new folder and leaves the old results alone.
 
-File contents are hashed too, to decide whether a call has to rerun. See
-[Caching](docs/caching.md).
+File contents are hashed too, to decide whether a call has to rerun. See [Caching](docs/caching.md).
 
 ## Results
 
@@ -163,25 +154,6 @@ timestamped snapshot per changed run and `latest` pointing at the newest. Linux
 and macOS opportunistically use filesystem copy-on-write cloning, so only
 requested outputs can require additional physical storage. See [Where outputs live](docs/outputs.md).
 
-## Install
-
-We support Linux and macOS. No native Windows; try [WSL](https://learn.microsoft.com/windows/wsl/).
-Requires Python >=3.11.
-
-```bash
-pip install necroflow
-```
-
-Optional extras:
-
-```bash
-pip install "necroflow[validation]"  # Cerberus config validation
-pip install "necroflow[mcp]"         # necroflow-mcp server for agents
-```
-
-Start with the canonical workflow in [examples/canonical](examples/canonical/),
-or copy it with `necroflow init my-workflow`.
-
 
 ## Main features and comparison with other pipeline frameworks
 
@@ -201,6 +173,24 @@ and a [runnable Pydra port](examples/pydra_canonical/) of the canonical test pip
 ## What is not yet implemented
 
 - Cluster / cloud backends
+
+## Install
+
+We support Linux and macOS. No native Windows; try [WSL](https://learn.microsoft.com/windows/wsl/).
+Requires Python >=3.11.
+
+```bash
+pip install necroflow
+```
+
+Optional extras:
+
+```bash
+pip install "necroflow[validation]"  # Cerberus config validation
+pip install "necroflow[mcp]"         # necroflow-mcp server for agents
+```
+
+Start with the canonical workflow in [examples/canonical](examples/canonical/), or copy it with `necroflow init my-workflow`.
 
 
 ## Manual
