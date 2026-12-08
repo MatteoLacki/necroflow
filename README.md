@@ -208,10 +208,6 @@ See [COMPARISON_PYDRA.md](comparisons/COMPARISON_PYDRA.md) for a feature compari
 and a [runnable Pydra port](examples/pydra_canonical/) of the canonical test pipeline
 (`make pydra-example`, `make pydra-test`).
 
-## What is not yet implemented
-
-- Cluster / cloud backends
-
 ## Install
 
 We support Linux and macOS. No native Windows; try [WSL](https://learn.microsoft.com/windows/wsl/).
