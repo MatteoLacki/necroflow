@@ -2,7 +2,7 @@
 
 This is an executable Pydra **1.0a11** port of
 [the Necroflow canonical example](../canonical/pipeline.py). See
-[the feature comparison](../../COMPARISON_PYDRA.md) for the engine differences
+[the feature comparison](../../comparisons/COMPARISON_PYDRA.md) for the engine differences
 and the distinction between the 0.25 API and the 1.0 prerelease API used here.
 
 Four tasks form the same graph:
@@ -156,5 +156,5 @@ a separate task.
 
 Two additional checks exercise these semantics with `debug` and `cf`, bringing
 `make pydra-test` to nine tests. See the
-[splitter versus DAG construction comparison](../../COMPARISON_PYDRA.md#splitters-versus-explicit-dag-construction)
+[splitter versus DAG construction comparison](../../comparisons/COMPARISON_PYDRA.md#splitters-versus-explicit-dag-construction)
 for the mapping to Necroflow loops, `__grid`, eager interning, and gather rules.

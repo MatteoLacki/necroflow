@@ -195,16 +195,16 @@ Changing the image gives new node folders, as any argument does. See
 
 ## Main features and comparison with other pipeline frameworks
 
-Compact overview of the current software surface, see [features.txt](features.txt).
+Compact overview of the current software surface, see [Features](docs/features.md).
 
 For agents writing or operating pipelines, start with the
 [usage skill](src/necroflow/skills/use-necroflow/SKILL.md): one complete example,
 inspection commands, and common mistakes. Every installation includes it:
 `necroflow guide`. Framework contributors start with [AGENTS.md](AGENTS.md).
 
-See [COMPARISON.md](COMPARISON.md) for a detailed comparison with Snakemake, Nextflow, Luigi, CWL/WDL, and Prefect/Airflow across 20 axes.
+See [COMPARISON.md](comparisons/COMPARISON.md) for a detailed comparison with Snakemake, Nextflow, Luigi, CWL/WDL, and Prefect/Airflow across 20 axes.
 
-See [COMPARISON_PYDRA.md](COMPARISON_PYDRA.md) for a feature comparison with Pydra
+See [COMPARISON_PYDRA.md](comparisons/COMPARISON_PYDRA.md) for a feature comparison with Pydra
 and a [runnable Pydra port](examples/pydra_canonical/) of the canonical test pipeline
 (`make pydra-example`, `make pydra-test`).
 
@@ -233,13 +233,14 @@ Start with the canonical workflow in [examples/canonical](examples/canonical/), 
 
 ## Manual
 
+- [Features](docs/features.md)
 - [Where outputs live](docs/outputs.md)
 - [Caching](docs/caching.md)
 - [Command-line interface](docs/cli.md)
 - [Job TOML and parameter grids](docs/job-toml.md)
 - [Config validation](docs/config-validation.md)
 - [Rules and typed outputs](docs/rules.md)
-- [Compact class columns: node declaration formatting](skills/compact_cols.md)
+- [Compact class columns: node declaration formatting](src/necroflow/skills/compact-cols/SKILL.md)
 - [Command-call lifecycle and pipeline internals](docs/rule-call-lifecycle.md)
 - [Generated config files](docs/generated-config-files.md)
 - [Executor, classification, scheduling, and cleanup](docs/executor.md)

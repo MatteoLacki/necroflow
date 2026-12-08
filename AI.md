@@ -1,6 +1,6 @@
 # necroflow AI Notes
 
-For a compact map of the current software surface, start with `features.txt`.
+For a compact map of the current software surface, start with `docs/features.md`.
 
 ## Glossary
 
@@ -63,7 +63,7 @@ the graph lags the disk.
 - Do not use compact/GCX output for these calls; it carries no freshness guarantee.
 - File reads need none of this; they verify current disk bytes.
 
-For compact Python node declarations, follow [skills/compact_cols.md](skills/compact_cols.md):
+For compact Python node declarations, follow [src/necroflow/skills/compact-cols/SKILL.md](src/necroflow/skills/compact-cols/SKILL.md):
 class grouping, aligned field columns, formatter guards, and docstring spacing.
 
 ## Dependency decision

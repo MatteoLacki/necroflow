@@ -1,6 +1,6 @@
 # Where Outputs Live
 
-[Previous: README](../README.md) | [README](../README.md) | [Next: Caching](caching.md)
+[Previous: Features](features.md) | [README](../README.md) | [Next: Caching](caching.md)
 
 `DAG("some-dir")` writes the real lineage-addressed node outputs directly under that directory. The CLI defaults to a split layout: hashed node outputs under `nodes/`, plus one user-facing subfolder per job/grid combo under `results/`. That subfolder is
 named after the job config file. For example, this one, using
@@ -78,4 +78,4 @@ The key (`counts`) matches `P.counts = count(...)` in the workflow function.
 See `examples/necroalchemy_grid.toml` and `examples/necroalchemy_factory.py`
 for a runnable example.
 
-[Previous: README](../README.md) | [README](../README.md) | [Next: Caching](caching.md)
+[Previous: Features](features.md) | [README](../README.md) | [Next: Caching](caching.md)

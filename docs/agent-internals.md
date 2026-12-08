@@ -185,7 +185,7 @@ src/necroflow/
                        doctor/provenance tools, console script `necroflow-mcp
                        [--transport stdio|http] [--host H] [--port P]` (default stdio)
   templates/         — `necroflow init` project template (canonical pipeline + schema)
-  skills/            — packaged pipeline usage skill printed by `necroflow guide`
+  skills/            — packaged skills; `necroflow guide` prints use-necroflow
   tools/             — config_set.py: config-file transformation helper
 ```
 

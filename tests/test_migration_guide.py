@@ -17,7 +17,7 @@ def test_migration_examples_execute_and_cache(tmp_path):
     direct-Python entry point; historical reference code is intentionally skipped.
     """
     repo = Path(__file__).resolve().parents[1]
-    guide = (repo / "skills/update.md").read_text()
+    guide = (repo / "src/necroflow/skills/migrate-main-pipeline/SKILL.md").read_text()
     for filename in ("pipeline.py", "run_pipeline.py"):
         block = re.search(
             rf"```python\n# {re.escape(filename)}\n(.*?)```", guide, re.DOTALL

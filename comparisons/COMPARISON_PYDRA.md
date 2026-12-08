@@ -123,7 +123,7 @@ the local `debug` worker; the execution graph implementation also constructs
 execution nodes from every registered workflow node. See the
 [Pydra workflow tutorial](https://nipype.github.io/pydra/tutorial/6-workflow.html),
 [execution graph implementation](https://github.com/nipype/pydra/blob/1.0a11/pydra/engine/workflow.py),
-and Necroflow's [request selection documentation](docs/job-toml.md).
+and Necroflow's [request selection documentation](../docs/job-toml.md).
 
 ### Storage and publication in the executable example
 
@@ -166,8 +166,8 @@ collection always physically duplicates data; that is a separate mechanism from
 our wrapper's publication step. See the
 [Pydra cache documentation](https://nipype.github.io/pydra/explanation/hashing-caching.html),
 [workflow output collection](https://github.com/nipype/pydra/blob/1.0a11/pydra/compose/workflow.py),
-[example export code](examples/pydra_canonical/pipeline.py), and
-[Necroflow storage documentation](docs/outputs.md).
+[example export code](../examples/pydra_canonical/pipeline.py), and
+[Necroflow storage documentation](../docs/outputs.md).
 
 ### Hash algorithm versus cache identity
 
@@ -177,8 +177,8 @@ provenance identities** used to name node-store paths. Pydra 1.0a11's generic
 hashing implementation calls `blake2b(digest_size=16, person=b"pydra-hash")`;
 task checksums use those hashes, and typed file data participates in them.
 Identical goals do not imply identical hash keys or lineage/reuse semantics.
-See [Necroflow identity implementation](src/necroflow/fingerprints.py),
-[Necroflow file hashers](src/necroflow/hashers.py),
+See [Necroflow identity implementation](../src/necroflow/fingerprints.py),
+[Necroflow file hashers](../src/necroflow/hashers.py),
 [Pydra hashing implementation](https://github.com/nipype/pydra/blob/1.0a11/pydra/utils/hash.py),
 and [Pydra cache documentation](https://nipype.github.io/pydra/explanation/hashing-caching.html).
 
@@ -238,7 +238,7 @@ particular example, the indices are also derivable from `n_max` before execution
 so an explicit loop can construct the same term computations without a discovery
 task. A genuinely data-discovered list is a different case.
 
-[splitter_example.py](examples/pydra_canonical/splitter_example.py) runs both the
+[splitter_example.py](../examples/pydra_canonical/splitter_example.py) runs both the
 addition examples and the sine workflow using the existing isolated venv:
 
 ```sh
@@ -369,8 +369,8 @@ next two sections.
 
 ## What the runnable port demonstrates
 
-[examples/pydra_canonical/pipeline.py](examples/pydra_canonical/pipeline.py) ports
-[examples/canonical/pipeline.py](examples/canonical/pipeline.py), the small
+[examples/pydra_canonical/pipeline.py](../examples/pydra_canonical/pipeline.py) ports
+[examples/canonical/pipeline.py](../examples/canonical/pipeline.py), the small
 workflow exercised by Necroflow's canonical CLI tests. It imports a text file,
 writes deterministic JSON config, uppercases the input, and counts output bytes.
 No bioinformatics binaries, Docker, datasets, or compiler toolchain are needed.
@@ -397,7 +397,7 @@ path does not itself invalidate Necroflow's cached import. The port uses
 `source: File` so those edits change its cache identity. Necroflow can provide
 content tracking by ingesting with `symlink(Type, path)`; this is an example modeling
 difference, not a missing Necroflow capability. See
-[external dataset ingestion](docs/caching.md#external-dataset-ingestion).
+[external dataset ingestion](../docs/caching.md#external-dataset-ingestion).
 
 From the repository root:
 
@@ -406,7 +406,7 @@ make pydra-example  # create isolated venv, byte-compile, execute with two worke
 make pydra-test     # compare engines; verify persistent caching and invalidation
 ```
 
-See [example instructions](examples/pydra_canonical/README.md) for standalone
+See [example instructions](../examples/pydra_canonical/README.md) for standalone
 installation and CLI options. Tests cover both bundled inputs, serial/parallel
 execution, paths containing spaces, cache reuse across fresh interpreters,
 same-path source edits, and config dependency changes. They do not benchmark
@@ -466,10 +466,10 @@ failure semantics, and operational requirements should drive a migration.
 
 ## Evidence
 
-Necroflow: [rules/types/containers](docs/rules.md),
-[cache and metadata](docs/caching.md), [executor](docs/executor.md),
-[scheduler protocol](docs/schedulers.md), [job selection/grids](docs/job-toml.md),
-[CLI](docs/cli.md), and [package metadata](pyproject.toml). The existing
+Necroflow: [rules/types/containers](../docs/rules.md),
+[cache and metadata](../docs/caching.md), [executor](../docs/executor.md),
+[scheduler protocol](../docs/schedulers.md), [job selection/grids](../docs/job-toml.md),
+[CLI](../docs/cli.md), and [package metadata](../pyproject.toml). The existing
 [broader comparison](COMPARISON.md) predates some current features; this file
 uses the inspected working tree rather than copying those older descriptions.
 

@@ -51,7 +51,7 @@ testing conventions, and human review markers live in `docs/agent-internals.md`.
 | Task | Read |
 |---|---|
 | Add/edit a workflow rule | `.claude/skills/add-a-rule/SKILL.md`, `docs/rules.md` |
-| Migrate a legacy Rules-container pipeline | `skills/update.md` |
+| Migrate a legacy Rules-container pipeline | `src/necroflow/skills/migrate-main-pipeline/SKILL.md` |
 | Debug cache classification | `.claude/skills/debug-stale-classification/SKILL.md`, `docs/caching.md` |
 | Edit/refactor framework source | `.claude/skills/necroflow-style/SKILL.md`, `docs/agent-internals.md` |
 | Write a scheduler | `.claude/skills/write-a-scheduler/SKILL.md`, `docs/schedulers.md` |
@@ -60,7 +60,7 @@ testing conventions, and human review markers live in `docs/agent-internals.md`.
 | CLI: guide, init, run, graph, outputs, provenance, doctor, explain; cleaning the node store | `docs/cli.md` |
 | Job TOML/grids and validation | `docs/job-toml.md`, `docs/config-validation.md` |
 | Generated config files | `docs/generated-config-files.md` |
-| Feature map and recent notes | `features.txt`, `AI.md` (read as needed) |
+| Feature map and recent notes | `docs/features.md`, `AI.md` (read as needed) |
 | Setup, tests, releases | `docs/development.md`, `docs/release.md` |
 | MCP tools and transport | `src/necroflow/mcp_server.py` |
 
@@ -73,6 +73,12 @@ those markdown files directly. The usage skill links to the packaged original.
 line. New sections go above the bottom navigation, never after it. A new page
 joins the Previous/Next chain and the README's Manual list. `agent-internals.md`
 and `paper-arguments.md` are outside the chain and carry no navigation.
+
+**Keep `docs/features.md` current.** A change to what users can do updates it in
+the same change. One feature per bullet, one line, under the matching heading and
+nested under its parent feature; code in backticks. Rewrite or delete the bullet
+a change makes wrong instead of adding a variant. Current behaviour only: history
+and reasoning belong in `AI.md`.
 
 **Keep the lifecycle document synchronized with pipeline internals.** Changes to
 Pipeline/DAG construction, rule-call compilation, identity/path derivation,

@@ -159,6 +159,27 @@ Use this for external dependencies that should invalidate a cached node without 
 
 Invalidators are evaluated when the owning RuleCall becomes classifiable. After success, necroflow recomputes and stores tokens for every declared output.
 
+## Tool code is not tracked
+
+Necroflow compares the command a rule builds, not the code of the programs that
+command starts. Upgrading a tool, or editing the source of your own script,
+leaves cached calls cached. To rerun one such call, force it:
+
+```bash
+necroflow --invalidate counts job.toml
+```
+
+To make upgrades count by themselves, pass the version as a rule argument. It
+needs no placeholder in the command, and a new value gives new node folders:
+
+```python
+@nf.command
+def count(bam: Bam, gene_model: str, tool_version: str):
+    counts = nf.outputs(Counts)
+    nf.shell("featureCounts -a {gene_model} {bam} -o {counts}")
+    return counts
+```
+
 ## The rule call is the cache unit
 
 Requesting any co-output of a call activates, validates, hashes, retains, reports, and cleans every declared output together. Only requested Nodes are copied into visible `results/`.

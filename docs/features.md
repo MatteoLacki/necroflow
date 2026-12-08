@@ -1,0 +1,246 @@
+# Features
+
+[Previous: README](../README.md) | [README](../README.md) | [Next: Where Outputs Live](outputs.md)
+
+<!-- Extending this page: one feature per bullet, one line, under the matching
+heading and nested under its parent feature. Put code in backticks. Rewrite or
+delete the bullet a change makes wrong instead of adding a variant. Current
+behaviour only: history and reasoning belong in AI.md. -->
+
+A compact map of what necroflow does today.
+
+## Core model
+
+- Node typed file/artifact classes
+- Node subtype families for format contracts
+- Node union inputs for alternative type contracts
+- fixed mixed Node/value unions with runtime parent selection
+- Node typed output/edge/result selectors
+- `RuleCall` as the unit of identity, cache, state, execution, report, cleanup
+- Module-level rule declarations
+  - bare `@command`: typed signature, `outputs(...)` prefix, one `shell(...)`, return outputs
+  - `@command(repeat=N, **constraints)` execution options
+  - built-in file helpers: `text_file(Type, text)` / `symlink(Type, path)`
+  - explicit built-in factories: `text_file_rule` / `symlink_file_rule`
+  - lint-clean `name = outputs(Node)` declarations
+  - annotated signature is the complete input schema
+  - filename-less abstract input contracts; explicit output filenames
+  - scalar/config and mixed-value defaults with explicit Node dependencies
+  - ordered `tuple[Node, ...]` variadic inputs
+  - optional inclusive `Many(min=..., max=...)` bounds
+  - multi-output rules
+  - co-outputs cached and executed together per `RuleCall`
+  - Constraints: threads, ram, custom resources
+  - `Resource[int|float|str]` parameters: scheduling quantities outside identity
+  - `threads="all"` reserves the full execution thread cap
+  - `repeat=N` permits up to N subprocess attempts, including the first
+  - built-in `text_file` rules for generated config files
+  - built-in symlink ingestion for content-tracked external inputs
+- Pipeline
+  - references a shared DAG and owns the shellpath
+  - `@workflow` supplies scoped Pipeline ownership for `rule(...)` calls
+  - explicit `rule(P, ...)` supported anywhere; overrides the scoped owner
+  - nested workflows restore context; ordinary helpers inherit it
+  - explicit attribute/item node registration in one label namespace
+  - canonical relative POSIX path labels for nested visible results
+  - early label byte-limit and file/directory conflict rejection
+  - local aliases for manifests and requests
+  - prefixed shared-state views via `P.subpipeline(...)`
+  - root `P.finish()` freezes construction; CLI calls it after workflow return
+  - conditional Python pipeline construction
+- DAG
+  - owns the node store and canonical RuleCall registry
+  - immediate shared-node interning across Pipelines
+  - requested target nodes
+  - TGF graph rendering / save
+
+## Commands
+
+- input/output path placeholders
+- independently shell-quoted expansion of variadic input groups
+- config placeholders
+- `{workdir}` retained side-output directory
+- constraint placeholders
+  - `{threads}`, default 1
+  - `{ram}` and other declared constraints
+  - `{constraint:name}` forced constraint lookup
+- escaped literal shell braces via `{{...}}`
+- static shell templates
+- ordinary Python in the body builds the template before `shell(...)`
+- configurable shellpath
+- Docker execution via leading `{env}:` prefix
+  - `Docker(image@sha256, platform, run_args)` config value
+  - overridable default run args; `{uid}/{gid}` expanded at launch
+  - read-only input binds at node paths, writable workdir
+  - `container_policy` in the recipe of container-capable rules
+
+## Caching and paths
+
+- rebuilt parents rerun children only when their output bytes change
+- lineage-addressed node paths
+- v5 provenance hash: rule name and location, positional arguments, parent lineage
+- recipe stored in `.rip` and compared; a change reruns the call in place
+- full 64-character provenance path component
+- filesystem cache as source of truth
+- framework-owned recipe- and lineage-aware identity
+- explicit shellpath included in the recipe
+- path length validation
+- destination-filesystem result-path preflight before copying
+- output content hashes trusted while their stat signature is unchanged
+- consumed parent content-hash metadata (BLAKE3 default, SHA-256, or custom hasher)
+- invalidator tokens on Node
+- `.rip` metadata directories
+
+## Execution engine
+
+- parallel execution
+- resource caps
+  - threads cap
+  - ram/custom resource caps
+  - SI/binary resource parsing
+- scheduler protocol
+  - ready RuleCalls, remaining RuleCalls, available capped resources
+- FIFO scheduler default using RuleCall insertion order
+- custom schedulers
+  - Python callables can implement resource-aware ordering policies
+- per-run cache verdicts and runtime phases
+- dry-run classification with parent-hash refresh
+- keep-going failure mode
+- fail-fast drains running calls and records them
+- failed/interrupted state tracking, blocked descendants
+- incomplete-run reruns
+- missing-output detection
+- job logs
+- execution reports
+  - `.rip/run.toml` RuleCall-local runtime stats
+  - `results/<job>/latest/execution.toml` per-run summaries
+  - custom per-job summary callbacks via `--reporter path.py:function`
+  - duration and output-size accounting
+- output/provenance graph writing
+- exclusive node-store lock through execution and CLI result publication
+- autoclean
+  - orphan cleanup
+  - intermediate cleanup
+
+## CLI
+
+- `--scheduler` selector
+  - fifo default
+  - local Python callable
+- legacy/default run form: `necroflow job.toml`
+- explicit run subcommand
+- init subcommand
+  - canonical starter workflow scaffold
+- guide subcommand (packaged agent usage skill)
+- graph subcommand
+  - `--json` machine-readable graph
+  - `--dot` Graphviz DOT text (pipe to `dot -Tsvg`)
+- outputs subcommand
+  - `--json` requested output paths
+- provenance subcommand
+  - `--json` metadata payload
+- doctor subcommand
+  - stable `NF_*` preflight issue codes
+- explain subcommand
+  - ordered RuleCalls, nested outputs, tri-state why-run reasons
+- output root options
+  - `--nodes-dir`
+  - `--results-dir`
+- execution options
+  - `--resources FILE`: per-rule overrides, file > call > default, strict names
+  - `-c N` / `-c all` (default: all CPUs)
+  - `--constraint`
+  - `--keep-going`
+  - `--autoclean`
+  - `--dry-run`
+  - `--preflight` (external inputs, `{tool:NAME}` programs, Docker)
+  - `--hasher blake3|sha256|path.py:class`
+  - `--reporter path.py:function`
+  - `--shellpath`
+- invalidation options
+  - `--invalidate`
+  - `--reap`
+  - `--reap-file`
+- config validation option
+  - `--validation path.py:function`
+- `--long-names` for full parameter paths in generated result labels
+- companion tools
+  - `necroflow-config-set` for TOML/JSON open-update-save steps
+  - `necroflow-count-loc` for source line counts
+
+## Job TOML
+
+- `.pipeline` workflow reference
+- CLI-supplied Pipeline via `build_workflow(P, config) -> None`
+- `.requests` target selection; defaults to all labelled sinks
+- metadata-stripped config passed to workflow
+- `__grid` expansion
+- multiple job files
+- short deterministic combo labels; `--long-names` includes full parameter paths
+- duplicate job and expanded result-label rejection
+
+## Validation
+
+- repeatable CLI validators
+- validators run after grid expansion
+- validators receive concrete config dict
+- Python API leaves validation to caller loop
+
+## Outputs and provenance
+
+- real node outputs under node store
+- per-job requested-output copies (reflink/clone when available)
+- timestamped result snapshots, `latest` symlink, unchanged runs publish nothing
+- `manifest.toml` with paths, origin node keys, and content hashes
+- `execution.toml` for requested rule calls, outputs, summed and wall runtime, and hashing time
+- `dependencies.toml` with consumed parent hashes
+- content hash files
+- invalidation token files
+- `job.log`
+- `run.toml` runtime stats
+- `graph.tgf` ancestor DAG (Trivial Graph Format)
+- provenance CLI display
+- node-store cleaning documented as plain rm (no gc command)
+
+## MCP server (optional, mcp extra)
+
+- console script: `necroflow-mcp`
+- `--transport` stdio (default) or http (`--host`/`--port`, streamable-http)
+- read-only tools: graph, outputs, explain, doctor, provenance
+- run deliberately excluded — execution stays on the CLI
+
+## Examples and docs
+
+- canonical workflow
+- packaged init template
+- CLI manual
+- doctor manual
+- job TOML/grid manual
+- config validation manual
+- rules/manual API docs
+- command-call lifecycle manual
+- generated config files manual
+- caching manual
+- output layout manual
+- executor manual
+- scheduler manual
+- development guide
+- release checklist
+- packaged agent usage skill (`necroflow guide`)
+
+## Packaging
+
+- pyproject setuptools package
+- console script: necroflow
+- console script: `necroflow-config-set`
+- console script: `necroflow-count-loc`
+- console script: `necroflow-mcp` (requires mcp extra)
+- dynamic version from `necroflow.__version__`
+- package data for canonical templates
+- optional validation/mcp/dev extras
+
+## Not implemented
+
+- cluster / cloud backends
+
+[Previous: README](../README.md) | [README](../README.md) | [Next: Where Outputs Live](outputs.md)
