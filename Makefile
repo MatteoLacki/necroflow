@@ -26,6 +26,7 @@ TAG ?= v$(RELEASE_VERSION)
 
 .PHONY: all venv test typecheck example pdb-example clean-example clean-dist bump-version maybe-bump-version build check-dist upload_test_pypi upload_pypi release_test_pypi release_pypi tag-release sage-image sage-image-archive sage-helpers-image
 .PHONY: pydra-venv pydra-compile pydra-example pydra-splitter-example pydra-test
+.PHONY: preview-readme
 
 all: venv
 
@@ -86,6 +87,11 @@ pdb-example: venv
 		-e '/The program finished/d' > $(PDB_EXAMPLE_TRACE)
 	@cat $(PDB_EXAMPLE_TRACE)
 	@echo "Trace written to $(PDB_EXAMPLE_TRACE)"
+
+# View README.md in the browser as GitHub renders it. Needs gh, logged in (`gh auth login`).
+preview-readme:
+	gh extension list | grep -q gh-markdown-preview || gh extension install yusukebe/gh-markdown-preview
+	gh markdown-preview README.md
 
 clean-example:
 	rm -rf $(EXAMPLE_OUTDIR)
