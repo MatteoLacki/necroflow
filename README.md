@@ -48,6 +48,9 @@ def rna_pipeline(P: nf.Pipeline, config: dict) -> None:             #
     P.counts = count(P.bam, gene_model=config["gene_model"])        # and names the results
 ```
 
+Pipeline `P` gathers user-requestable artifacts.
+
+
 ## Reusable subpipelines
 
 `P.subpipeline(prefix)` returns a view over the same Pipeline. Assignments through the view are registered on the root with the prefix, while rule identity and DAG deduplication remain unchanged:
@@ -71,7 +74,7 @@ def cohort_pipeline(P: Pipeline, config: dict) -> None:
         )
 ```
 
-The resulting labels include `samples/A/bam` and `samples/A/counts`. Prefixes are request/result names only and never enter fingerprints. The CLI calls `P.finish()` after a successful workflow return. Direct Python callers must finish the root before selecting `P.sinks()`; finishing freezes the root and every subpipeline view.
+The resulting labels include `samples/A/bam` and `samples/A/counts`. 
 
 ## Run from the CLI
 
@@ -98,12 +101,6 @@ Assignments such as `P.counts = ...` give Nodes public Pipeline labels, which
 the requested output to `results/job/latest/counts/counts.txt`. If `.requests` is
 omitted, necroflow requests every labelled sink Node.
 
-By default, real cached node outputs go under `nodes/`, while user-facing results and `manifest.toml` go under `results/`, with one timestamped snapshot per changed run and `latest` pointing at the newest. Use explicit roots when you want them elsewhere:
-
-```bash
-necroflow --nodes-dir nodes --results-dir results job.toml
-```
-
 For many runs, use multiple job TOMLs or `__grid` values inside one job TOML:
 
 ```toml
@@ -114,15 +111,57 @@ ref = "hg38"
 gene_model = "gencode_v44"
 ```
 
+A grid simply defines a product of possible outcomes.
+
 The same pipeline can also be assembled and executed from Python directly; see [Rules and typed outputs](docs/rules.md) and [Executor, classification, scheduling, and cleanup](docs/executor.md). See [Command-line interface](docs/cli.md) and [Job TOML and parameter grids](docs/job-toml.md) for the full CLI format.
 
-## Core ideas
+## The node store
 
-- **Rules** describe how to produce outputs from inputs — shell command templates with typed I/O and lint-clean `name = outputs(Node)` declarations.
-- **Workflows** wire rule calls together for a single config using a `Pipeline` for labels; prefixed subpipeline views make reusable loop-generated outputs requestable.
-- **DAG** runs many pipelines at once, deduplicating shared upstream work across samples automatically.
-- **Paths** are derived from a lineage-derived fingerprint of the full input chain — same inputs always produce the same path, different inputs produce different paths. The filesystem is the cache.
+Every rule call gets its own folder under `nodes/`. Running `job.toml` above gives:
 
+```text
+nodes/
+  symlink_Fastq/<provenance_hash>/
+    reads.fastq.gz            # link to /data/s1.fastq.gz
+    .rip/
+  align/<provenance_hash>/
+    aligned.bam               # the outputs of the call
+    .rip/                     # its metadata
+      dependencies.toml       # arguments, parents, and what they contained
+      job.log                 # stdout and stderr of the command
+  count/<provenance_hash>/
+    counts.txt
+    .rip/
+```
+
+The `provenance_hash` is computed from the rule, its argument values, and the
+hashes of the parent calls. It says how a file is made, not what is in it, so
+every location is known before anything runs. The same call always maps to the
+same folder and is done only once, also when many pipelines share it; changing an
+argument gives a new folder and leaves the old results alone.
+
+File contents are hashed too, to decide whether a call has to rerun. See
+[Caching](docs/caching.md).
+
+## Results
+
+The same run copies what `job.toml` requested, here only `counts`, into a folder
+named after the job file:
+
+```text
+results/
+  job/
+    2026-12-08T05-35-05Z/     # one snapshot, named by UTC time
+      counts/counts.txt       # copy of nodes/count/<provenance_hash>/counts.txt
+      manifest.toml           # where each copy came from, and its content hash
+      execution.toml          # what ran, and how long it took
+    latest -> 2026-12-08T05-35-05Z
+```
+
+Per-job copies and `manifest.toml` files get stored by default under `results/`, with one
+timestamped snapshot per changed run and `latest` pointing at the newest. Linux
+and macOS opportunistically use filesystem copy-on-write cloning, so only
+requested outputs can require additional physical storage. See [Where outputs live](docs/outputs.md).
 
 ## Install
 
@@ -140,33 +179,8 @@ pip install "necroflow[validation]"  # Cerberus config validation
 pip install "necroflow[mcp]"         # necroflow-mcp server for agents
 ```
 
-## Where outputs live
-
-`DAG("some-dir")` writes real lineage-addressed node outputs directly under that directory. The CLI defaults to a split layout: canonical cached outputs under `nodes/`, plus per-job copies and `manifest.toml` files under `results/`. Linux and macOS opportunistically use filesystem copy-on-write cloning, so only requested outputs can require additional physical storage. See [Where outputs live](docs/outputs.md) for the full layout.
-
-
-## Examples
-
 Start with the canonical workflow in [examples/canonical](examples/canonical/),
 or copy it with `necroflow init my-workflow`.
-
-## Manual
-
-- [Where outputs live](docs/outputs.md)
-- [Caching](docs/caching.md)
-- [Command-line interface](docs/cli.md)
-- [Job TOML and parameter grids](docs/job-toml.md)
-- [Config validation](docs/config-validation.md)
-- [Rules and typed outputs](docs/rules.md)
-- [Compact class columns: node declaration formatting](skills/compact_cols.md)
-- [Command-call lifecycle and pipeline internals](docs/rule-call-lifecycle.md)
-- [Generated config files](docs/generated-config-files.md)
-- [Executor, classification, scheduling, and cleanup](docs/executor.md)
-- [Scheduler internals](docs/schedulers.md)
-- [Manuscript argument conspect](docs/paper-arguments.md)
-- [Release checklist](docs/release.md)
-- [Development](docs/development.md)
-- [Doctor preflight checks](docs/doctor.md)
 
 
 ## Main features and comparison with other pipeline frameworks
@@ -188,8 +202,22 @@ and a [runnable Pydra port](examples/pydra_canonical/) of the canonical test pip
 
 - Cluster / cloud backends
 
-Inline commands and machine-specific resource files are supported:
-`necroflow run --resources workstation.toml job.toml`. See
-[resource declarations](docs/rules.md#resources) and
-[resource files](docs/cli.md#resource-files). Resource parameters stay outside
-node identity; legacy command declarations remain supported.
+
+## Manual
+
+- [Where outputs live](docs/outputs.md)
+- [Caching](docs/caching.md)
+- [Command-line interface](docs/cli.md)
+- [Job TOML and parameter grids](docs/job-toml.md)
+- [Config validation](docs/config-validation.md)
+- [Rules and typed outputs](docs/rules.md)
+- [Compact class columns: node declaration formatting](skills/compact_cols.md)
+- [Command-call lifecycle and pipeline internals](docs/rule-call-lifecycle.md)
+- [Generated config files](docs/generated-config-files.md)
+- [Executor, classification, scheduling, and cleanup](docs/executor.md)
+- [Scheduler internals](docs/schedulers.md)
+- [Manuscript argument conspect](docs/paper-arguments.md)
+- [Release checklist](docs/release.md)
+- [Development](docs/development.md)
+- [Doctor preflight checks](docs/doctor.md)
+
