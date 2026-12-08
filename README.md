@@ -10,71 +10,43 @@
 
 <p align="center"><img src="images/logo.png" width="200" alt="necroflow logo"></p>
 
-Python pipeline framework inspired by Snakemake and Nextflow. Define rules, wire them into pipelines, run with automatic parallelism and caching. All in Python. All safe. All readable.
+Python pipeline framework: define nodes and rules, wire them into pipelines, run with automatic parallelism and caching. Dead simple.
 
-Compact overview of the current software surface, see [features.txt](features.txt).
-
-For agents writing or operating pipelines, start with the
-[usage skill](src/necroflow/skills/use-necroflow/SKILL.md): one complete example,
-inspection commands, and common mistakes. Every installation includes it:
-`necroflow guide`. Framework contributors start with [AGENTS.md](AGENTS.md).
-
-See [COMPARISON.md](COMPARISON.md) for a detailed comparison with Snakemake, Nextflow, Luigi, CWL/WDL, and Prefect/Airflow across 20 axes.
-
-See [COMPARISON_PYDRA.md](COMPARISON_PYDRA.md) for a feature comparison with Pydra
-and a [runnable Pydra port](examples/pydra_canonical/) of the canonical test pipeline
-(`make pydra-example`, `make pydra-test`).
-
-## Define a pipeline
-
-A command-line run points at a Python workflow. Rules describe typed outputs and shell commands; the workflow wires rule calls into a pipeline.
+## Example pipeline
 
 ```python
 # pipeline.py
 import necroflow as nf
 
-class Fastq(nf.Node):
-    filename = "reads.fastq.gz"
+class Fastq(nf.Node):                                               # Nodes
+    filename = "reads.fastq.gz"                                     #
+                                                                    # typed files
+class Bam(nf.Node):                                                 # a pipeline reads
+    filename = "aligned.bam"                                        # and writes
+                                                                    #
+class Counts(nf.Node):                                              #
+    filename = "counts.txt"                                         #
 
-class Bam(nf.Node):
-    filename = "aligned.bam"
 
-class Counts(nf.Node):
-    filename = "counts.txt"
+@nf.command                                                         # Rules
+def align(fastq: Fastq, ref: str, threads: nf.Resource[int] = 4):   #
+    bam = nf.outputs(Bam)                                           # make output Nodes
+    nf.shell("bwa mem -t {threads} {ref} {fastq} > {bam}")          # from input Nodes
+    return bam                                                      # with a shell command
+                                                                    #
+@nf.command                                                         #
+def count(bam: Bam, gene_model: str):                               #
+    counts = nf.outputs(Counts)                                     #
+    nf.shell("featureCounts -a {gene_model} {bam} -o {counts}")     #
+    return counts                                                   #
 
 
-@nf.command
-def align(fastq: Fastq, ref: str, threads: nf.Resource[int] = 4):
-    bam = nf.outputs(Bam)
-    nf.shell("bwa mem -t {threads} {ref} {fastq} > {bam}")
-    return bam
-
-@nf.command
-def count(bam: Bam, gene_model: str):
-    counts = nf.outputs(Counts)
-    nf.shell("featureCounts -a {gene_model} {bam} -o {counts}")
-    return counts
-
-@nf.workflow
-def rna_pipeline(P: nf.Pipeline, config: dict) -> None:
-    P.fastq = nf.symlink(Fastq, config["path"])
-    P.bam = align(P.fastq, ref=config["ref"])
-    P.counts = count(P.bam, gene_model=config["gene_model"])
+@nf.workflow                                                        # Workflow
+def rna_pipeline(P: nf.Pipeline, config: dict) -> None:             #
+    P.fastq = nf.symlink(Fastq, config["path"])                     # wires rules together
+    P.bam = align(P.fastq, ref=config["ref"])                       # for one config
+    P.counts = count(P.bam, gene_model=config["gene_model"])        # and names the results
 ```
-
-## Request pipeline results
-
-Assignments such as `P.counts = ...` give Nodes public Pipeline labels. Select
-which labelled outputs to produce with `.requests` in the job TOML:
-
-```toml
-".pipeline" = "pipeline.py:rna_pipeline"
-".requests" = ["counts"]
-```
-
-Running `necroflow job.toml` executes `counts` and all its ancestors, then copies
-the requested output to `results/job/latest/counts/counts.txt`. If `.requests` is
-omitted, necroflow requests every labelled sink Node. More on jobs in [Job TOML and parameter grids](docs/job-toml.md).
 
 ## Reusable subpipelines
 
@@ -101,6 +73,49 @@ def cohort_pipeline(P: Pipeline, config: dict) -> None:
 
 The resulting labels include `samples/A/bam` and `samples/A/counts`. Prefixes are request/result names only and never enter fingerprints. The CLI calls `P.finish()` after a successful workflow return. Direct Python callers must finish the root before selecting `P.sinks()`; finishing freezes the root and every subpipeline view.
 
+## Run from the CLI
+
+Create a job TOML that references the workflow, carries the concrete parameters for one run, and selects what to produce.
+
+```toml
+# job.toml
+".pipeline" = "pipeline.py:rna_pipeline" # from pipeline import rna_pipeline
+".requests" = ["counts"]
+
+path = "/data/s1.fastq.gz"
+ref = "hg38"
+gene_model = "gencode_v44"
+```
+
+Run it with the `necroflow` command:
+
+```bash
+necroflow job.toml
+```
+
+Assignments such as `P.counts = ...` give Nodes public Pipeline labels, which
+`.requests` selects. The run executes `counts` and all its ancestors, then copies
+the requested output to `results/job/latest/counts/counts.txt`. If `.requests` is
+omitted, necroflow requests every labelled sink Node.
+
+By default, real cached node outputs go under `nodes/`, while user-facing results and `manifest.toml` go under `results/`, with one timestamped snapshot per changed run and `latest` pointing at the newest. Use explicit roots when you want them elsewhere:
+
+```bash
+necroflow --nodes-dir nodes --results-dir results job.toml
+```
+
+For many runs, use multiple job TOMLs or `__grid` values inside one job TOML:
+
+```toml
+".pipeline" = "pipeline.py:rna_pipeline"
+
+path__grid = ["/data/s1.fastq.gz", "/data/s2.fastq.gz"]
+ref = "hg38"
+gene_model = "gencode_v44"
+```
+
+The same pipeline can also be assembled and executed from Python directly; see [Rules and typed outputs](docs/rules.md) and [Executor, classification, scheduling, and cleanup](docs/executor.md). See [Command-line interface](docs/cli.md) and [Job TOML and parameter grids](docs/job-toml.md) for the full CLI format.
+
 ## Core ideas
 
 - **Rules** describe how to produce outputs from inputs — shell command templates with typed I/O and lint-clean `name = outputs(Node)` declarations.
@@ -124,43 +139,6 @@ Optional extras:
 pip install "necroflow[validation]"  # Cerberus config validation
 pip install "necroflow[mcp]"         # necroflow-mcp server for agents
 ```
-
-## Run from the CLI
-
-Create a job TOML that references the workflow and carries the concrete parameters for one run.
-
-```toml
-# job.toml
-".pipeline" = "pipeline.py:rna_pipeline" # from pipeline import rna_pipeline
-
-path = "/data/s1.fastq.gz"
-ref = "hg38"
-gene_model = "gencode_v44"
-```
-
-Run it with the `necroflow` command:
-
-```bash
-necroflow job.toml
-```
-
-By default, real cached node outputs go under `nodes/`, while user-facing results and `manifest.toml` go under `results/`; above, simply `results/job`, one timestamped snapshot per changed run with `latest` pointing at the newest. Use explicit roots when you want them elsewhere:
-
-```bash
-necroflow --nodes-dir nodes --results-dir results job.toml
-```
-
-For many runs, use multiple job TOMLs or `__grid` values inside one job TOML:
-
-```toml
-".pipeline" = "pipeline.py:rna_pipeline"
-
-path__grid = ["/data/s1.fastq.gz", "/data/s2.fastq.gz"]
-ref = "hg38"
-gene_model = "gencode_v44"
-```
-
-The same pipeline can also be assembled and executed from Python directly; see [Rules and typed outputs](docs/rules.md) and [Executor, classification, scheduling, and cleanup](docs/executor.md). See [Command-line interface](docs/cli.md) and [Job TOML and parameter grids](docs/job-toml.md) for the full CLI format.
 
 ## Where outputs live
 
@@ -189,6 +167,22 @@ or copy it with `necroflow init my-workflow`.
 - [Release checklist](docs/release.md)
 - [Development](docs/development.md)
 - [Doctor preflight checks](docs/doctor.md)
+
+
+## Main features and comparison with other pipeline frameworks
+
+Compact overview of the current software surface, see [features.txt](features.txt).
+
+For agents writing or operating pipelines, start with the
+[usage skill](src/necroflow/skills/use-necroflow/SKILL.md): one complete example,
+inspection commands, and common mistakes. Every installation includes it:
+`necroflow guide`. Framework contributors start with [AGENTS.md](AGENTS.md).
+
+See [COMPARISON.md](COMPARISON.md) for a detailed comparison with Snakemake, Nextflow, Luigi, CWL/WDL, and Prefect/Airflow across 20 axes.
+
+See [COMPARISON_PYDRA.md](COMPARISON_PYDRA.md) for a feature comparison with Pydra
+and a [runnable Pydra port](examples/pydra_canonical/) of the canonical test pipeline
+(`make pydra-example`, `make pydra-test`).
 
 ## What is not yet implemented
 
