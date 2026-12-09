@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import importlib.util
 import sys
 from functools import cache
@@ -11,7 +12,7 @@ from typing import Any, Callable, Iterator, Sequence
 
 import tomlkit
 
-from necroflow.grid import iter_configs, path_parts
+from necroflow.grid import iter_configs, path_parts, sanitize_for_filename
 
 
 def _module_name(path: Path) -> str:
@@ -170,20 +171,101 @@ def _config_setting(setting: str) -> dict[str, Any]:
     array, are rejected: they belong in a ``--patch`` file.
     """
     key, separator, text = setting.partition("=")
-    parts = path_parts(key)
-    if not separator or not all(parts):
+    if not separator or not all(path_parts(key)):
         raise ValueError(f"--config expects KEY=VALUE, got {setting!r}")
+    return _value_patch(key, text, source=f"--config {setting!r}")
+
+
+def _value_patch(key: str, text: str, *, source: str) -> dict[str, Any]:
+    """Read ``text`` as a TOML value, else a string, and nest it under ``key``."""
     try:
         value: Any = tomlkit.parse(f"value = {text}").unwrap()["value"]
     except tomlkit.exceptions.TOMLKitError:
         value = text
     if _contains_table(value):
-        raise ValueError(
-            f"--config sets values, not tables; put {setting!r} in a --patch file"
-        )
-    for part in reversed(parts):
+        raise ValueError(f"{source} sets a table; tables belong in a --patch file")
+    for part in reversed(path_parts(key)):
         value = {part: value}
     return value
+
+
+CONFIG_TABLE_ID_COLUMN = "id"
+_CONFIG_TABLE_DELIMITERS = {".csv": ",", ".tsv": "\t"}
+
+
+def _names_job_key(job: dict[str, Any], column: str) -> bool:
+    """Whether a config-table column may set this key of the job.
+
+    Metadata keys (``.requests``, ``.pipeline``) may always be set; any other
+    column must name a key the job already has, plain or gridded.
+    """
+    parts = path_parts(column)
+    if not all(parts):
+        return False
+    if parts[0].startswith("."):
+        return True
+    table: Any = job
+    for part in parts[:-1]:
+        table = table.get(part)
+        if not isinstance(table, dict):
+            return False
+    stem = parts[-1].removesuffix(_GRID_SUFFIX)
+    return stem in table or stem + _GRID_SUFFIX in table
+
+
+def _config_table_rows(
+    path: Path, job: dict[str, Any]
+) -> list[tuple[str, dict[str, Any]]]:
+    """Read a CSV/TSV config table into one labelled patch per row.
+
+    Columns are dotted job keys and must already exist in ``job``; cells are
+    read like ``--config`` values and must not be empty. An ``id`` column names
+    each row's results; without one rows are named ``row+1``, ``row+2``, ...
+    """
+    delimiter = _CONFIG_TABLE_DELIMITERS.get(path.suffix.lower())
+    if delimiter is None:
+        raise ValueError(f"config table {path} must be a .csv or .tsv file")
+    if not path.exists():
+        raise FileNotFoundError(f"config table file not found: {path}")
+    with path.open(newline="", encoding="utf-8") as handle:
+        lines = [line for line in csv.reader(handle, delimiter=delimiter) if line]
+    if len(lines) < 2:
+        raise ValueError(f"config table {path} needs a header and at least one row")
+    header, *rows = lines
+    duplicates = sorted({column for column in header if header.count(column) > 1})
+    if duplicates:
+        raise ValueError(f"config table {path} repeats columns {duplicates}")
+    unknown = [
+        column
+        for column in header
+        if column != CONFIG_TABLE_ID_COLUMN and not _names_job_key(job, column)
+    ]
+    if unknown:
+        raise ValueError(
+            f"config table {path} has columns that are not keys of the job: {unknown}"
+        )
+    labelled_patches = []
+    for number, cells in enumerate(rows, start=1):
+        if len(cells) != len(header):
+            raise ValueError(
+                f"config table {path} row {number} has {len(cells)} cells, "
+                f"expected {len(header)}"
+            )
+        empty = [column for column, cell in zip(header, cells) if not cell]
+        if empty:
+            raise ValueError(
+                f"config table {path} row {number} has empty cells in {empty}"
+            )
+        label = f"row+{number}"
+        patch: dict[str, Any] = {}
+        for column, cell in zip(header, cells):
+            if column == CONFIG_TABLE_ID_COLUMN:
+                label = sanitize_for_filename(cell)
+                continue
+            source = f"config table {path} row {number} column {column!r}"
+            patch = _apply_patch(patch, _value_patch(column, cell, source=source))
+        labelled_patches.append((label, patch))
+    return labelled_patches
 
 
 def _load_toml(path: Path, *, kind: str) -> tomlkit.TOMLDocument:
@@ -199,26 +281,51 @@ def iter_job_configs(
     short_names: bool = False,
     patches: Sequence[str | Path] = (),
     config_settings: Sequence[str] = (),
+    config_table: str | Path | None = None,
 ) -> Iterator[JobConfig]:
     """Yield metadata-stripped job configs after TOML grid expansion.
 
-    ``patches`` are TOML files, then ``config_settings`` are ``KEY=VALUE``
-    strings, merged over the job in order before its grids are expanded; see
-    ``_apply_patch`` and ``_config_setting``.
+    Over the job are merged, in order and before its grids are expanded:
+    ``patches`` (TOML files), one row of ``config_table`` (a CSV/TSV file;
+    each row makes its own jobs) and ``config_settings`` (``KEY=VALUE``
+    strings). See ``_apply_patch``, ``_config_table_rows`` and
+    ``_config_setting``.
     """
     job_path = Path(path)
     doc = _load_toml(job_path, kind="job")
-    if patches or config_settings:
+    variants = [(job_path.stem, doc)]
+    if patches or config_settings or config_table is not None:
         merged = doc.unwrap()
         for patch_path in patches:
             patch = _load_toml(Path(patch_path), kind="patch").unwrap()
             merged = _apply_patch(merged, patch)
-        for setting in config_settings:
-            merged = _apply_patch(merged, _config_setting(setting))
-        # Round-trip so arrays of tables become tomlkit AoTs for table grids.
-        doc = tomlkit.parse(tomlkit.dumps(merged))
+        rows = (
+            [(job_path.stem, {})]
+            if config_table is None
+            else [
+                (f"{job_path.stem}__{label}", row)
+                for label, row in _config_table_rows(Path(config_table), merged)
+            ]
+        )
+        variants = []
+        for stem, row in rows:
+            variant = _apply_patch(merged, row)
+            for setting in config_settings:
+                variant = _apply_patch(variant, _config_setting(setting))
+            # Round-trip so arrays of tables become tomlkit AoTs for table grids.
+            variants.append((stem, tomlkit.parse(tomlkit.dumps(variant))))
+    for stem, variant_doc in variants:
+        yield from _expanded_job_configs(
+            variant_doc, stem, job_path, require_pipeline, short_names
+        )
+
+
+def _expanded_job_configs(
+    doc, stem: str, job_path: Path, require_pipeline: bool, short_names: bool
+) -> Iterator[JobConfig]:
+    """Expand one merged job document's grids into JobConfigs."""
     for label, config_dict in iter_configs(
-        doc, base_stem=job_path.stem, short_names=short_names
+        doc, base_stem=stem, short_names=short_names
     ):
         config_dict = _resolve_extends(config_dict)
         pipeline_spec = config_dict.get(".pipeline")

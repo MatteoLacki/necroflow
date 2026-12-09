@@ -147,8 +147,36 @@ Values are single values or arrays of them; tables, inline or inside an array,
 are rejected and belong in a patch file. Keys containing dots cannot be
 addressed.
 
-Precedence, lowest first: job TOML, patches in order, `--config` values in
-order, then `--pipeline` and `--request`. Results keep the job file's name. In
-Python, pass `iter_job_configs(path, patches=[...], config_settings=[...])`.
+## Config tables
+
+`--configtable TABLE.tsv` (or `.csv`) runs every job given once per table row,
+as a sample sheet does:
+
+```
+id   sample.fastq        sample.reference   do_sort
+S1   /data/s1.fastq.gz   /refs/hg38_bwa     true
+S2   /data/s2.fastq.gz   /refs/mm10_bwa     false
+```
+
+```bash
+necroflow run --configtable samples.tsv job.toml
+```
+
+- Columns are dotted keys, as in `--config`, and must name keys the job
+  already has after patches, plain or gridded. Any other column stops the run
+  with an error listing it, which catches typos. Metadata columns such as
+  `.requests` and `.pipeline` may be added even when the job lacks them.
+- Cells are read like `--config` values: TOML if valid, otherwise a string;
+  tables are rejected. Empty cells are an error.
+- An optional `id` column names each row's results, here `results/job__S1/`
+  and `results/job__S2/`. Without it rows are named `job__row+1`,
+  `job__row+2`, ... The `id` column is not passed to the workflow.
+- A column `x` replaces the job's `x__grid`; the job's remaining grids still
+  expand within each row, so results are rows × grids.
+
+Precedence, lowest first: job TOML, patches in order, the table row, `--config`
+values in order, then `--pipeline` and `--request`. Results keep the job file's
+name, extended by the row's name when a table is given. In Python, pass
+`iter_job_configs(path, patches=[...], config_table=..., config_settings=[...])`.
 
 [Previous: Command-Line Interface](cli.md) | [README](../README.md) | [Next: Config Validation](config-validation.md)

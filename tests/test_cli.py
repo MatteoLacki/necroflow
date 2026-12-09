@@ -561,7 +561,7 @@ def test_cli_override_rejects_a_grid_over_the_overridden_key(
     outdir = tmp_path / "out"
     value = value or f"{factory_file}:factory"
 
-    with pytest.raises(SystemExit, match=f"grids over .* which {flag}"):
+    with pytest.raises(SystemExit, match=f"varies .* which {flag}"):
         main(
             ["--nodes-dir", str(outdir), "--results-dir", str(outdir)]
             + [flag, value, str(job)]
@@ -658,7 +658,9 @@ def test_config_settings_apply_after_patches_and_can_grid(tmp_path):
     "setting", ["t={a = 1}", "t__grid=[{a = 1}, {a = 2}]", "t=[[1], [{a = 1}]]"]
 )
 def test_config_settings_reject_tables(job_toml, setting):
-    with pytest.raises(ValueError, match="not tables; put .* in a --patch file"):
+    with pytest.raises(
+        ValueError, match="sets a table; tables belong in a --patch file"
+    ):
         list(iter_job_configs(job_toml, config_settings=[setting]))
 
 
@@ -687,6 +689,92 @@ def test_cli_config_sets_a_value_in_every_job(tmp_path, factory_file):
 
     a_path = _real_output(outdir, "a.txt")
     assert "changed" in (a_path.parent / ".rip" / "dependencies.toml").read_text()
+
+
+_TABLE_JOB = (
+    '".pipeline" = "pipe.py:factory"\n'
+    'v = "base"\nthreads__grid = [1, 2]\n[sample]\nfastq = "a"\nref = "hg38"\n'
+)
+
+
+def _table_configs(tmp_path, table_name, table_text, *, job_text=_TABLE_JOB, **kwargs):
+    job = tmp_path / "job.toml"
+    job.write_text(job_text)
+    table = tmp_path / table_name
+    table.write_text(table_text)
+    return list(iter_job_configs(job, config_table=table, short_names=True, **kwargs))
+
+
+def test_config_table_makes_jobs_per_row_crossed_with_grids(tmp_path):
+    configs = _table_configs(
+        tmp_path,
+        "samples.tsv",
+        "sample.fastq\tv\tthreads\n/data/s1.fq\tone\t4\n/data/s2.fq\ttwo\t8\n",
+        job_text=_TABLE_JOB.replace(
+            "threads__grid = [1, 2]", 'threads = 1\nw__grid = ["x", "y"]'
+        ),
+    )
+    assert [(c.label, c.config["sample"]["fastq"], c.config["v"]) for c in configs] == [
+        ("job__row+1__x", "/data/s1.fq", "one"),
+        ("job__row+1__y", "/data/s1.fq", "one"),
+        ("job__row+2__x", "/data/s2.fq", "two"),
+        ("job__row+2__y", "/data/s2.fq", "two"),
+    ]
+    assert configs[0].config["sample"]["ref"] == "hg38"
+
+
+def test_config_table_id_column_names_rows_and_columns_replace_grids(tmp_path):
+    configs = _table_configs(
+        tmp_path,
+        "samples.csv",
+        'id,threads,.requests\nS1,4,"[""a""]"\nS2,8,"[""b""]"\n',
+    )
+    assert [(c.label, c.config["threads"], c.request_labels) for c in configs] == [
+        ("job__S1", 4, ["a"]),
+        ("job__S2", 8, ["b"]),
+    ]
+    assert "id" not in configs[0].config
+
+
+def test_config_settings_apply_after_the_config_table(tmp_path):
+    configs = _table_configs(
+        tmp_path, "t.csv", "v\none\ntwo\n", config_settings=["v=fixed"]
+    )
+    assert {c.config["v"] for c in configs} == {"fixed"}
+
+
+@pytest.mark.parametrize(
+    ("table_name", "table_text", "message"),
+    [
+        ("t.csv", "sample.fasq\nx\n", r"not keys of the job: \['sample.fasq'\]"),
+        ("t.csv", "new_key\nx\n", r"not keys of the job: \['new_key'\]"),
+        ("t.csv", "v,threads\nx,\n", r"row 1 has empty cells in \['threads'\]"),
+        ("t.csv", "v,threads\nx\n", "row 1 has 1 cells, expected 2"),
+        ("t.csv", "v,v\nx,y\n", r"repeats columns \['v'\]"),
+        ("t.csv", "v\n", "needs a header and at least one row"),
+        ("t.xlsx", "v\nx\n", "must be a .csv or .tsv file"),
+        ("t.csv", "sample\n{fastq = 1}\n", "sets a table"),
+    ],
+)
+def test_config_table_errors(tmp_path, table_name, table_text, message):
+    with pytest.raises(ValueError, match=message):
+        _table_configs(tmp_path, table_name, table_text)
+
+
+def test_cli_configtable_runs_one_job_per_row(tmp_path, factory_file):
+    job = tmp_path / "job.toml"
+    job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
+    table = tmp_path / "rows.tsv"
+    table.write_text("id\tv\nfirst\tone\nsecond\ttwo\n")
+    outdir = tmp_path / "out"
+
+    main(
+        ["--nodes-dir", str(outdir), "--results-dir", str(outdir)]
+        + ["--configtable", str(table), str(job)]
+    )
+
+    assert (outdir / "job__first" / "latest" / "b" / "b.txt").exists()
+    assert (outdir / "job__second" / "latest" / "b" / "b.txt").exists()
 
 
 def test_missing_patch_file_is_reported(tmp_path, job_toml):

@@ -175,13 +175,16 @@ A compact map of what necroflow does today.
 - CLI-supplied Pipeline via `build_workflow(P, config) -> None`
 - `.requests` target selection; defaults to all labelled sinks
   - repeatable `--request LABEL` takes precedence for every job given
-  - a grid over an overridden key (`.pipeline__grid`, `.requests__grid`) is rejected
+  - a job varying an overridden key (grid or config-table column) is rejected
 - metadata-stripped config passed to workflow
 - `__grid` expansion, including metadata keys such as `.pipeline__grid`
 - `.extends` table inheritance within one job TOML
 - `--patch PATCH.toml` merged over every job before grid expansion; `x` replaces `x__grid` and vice versa
 - `--config KEY=VALUE` sets one value in every job, as in Snakemake; dotted keys, TOML values, applied after patches
   - values and arrays of values only; tables go in a `--patch` file
+- `--configtable TABLE.csv|TABLE.tsv` runs every job once per row, crossed with the job's grids
+  - columns must be existing job keys (metadata keys may be added); empty cells are errors
+  - optional `id` column names rows, otherwise `row+1`, `row+2`, ...
 - multiple job files
 - short deterministic combo labels; `--long-names` includes full parameter paths
   - string grid values named by the tokens that tell them apart (`s1`, `s2` for `/data/s1.fastq.gz`, `/data/s2.fastq.gz`)

@@ -55,6 +55,7 @@ def _root_args(
     requests: list[str] | None = None,
     patches: list[str] | None = None,
     config: list[str] | None = None,
+    configtable: str | None = None,
     extra: list[str] | None = None,
 ):
     """Parse CLI args for one subcommand, mirroring `necroflow COMMAND ...`."""
@@ -73,6 +74,8 @@ def _root_args(
         argv += ["--patch", patch]
     for setting in config or []:
         argv += ["--config", setting]
+    if configtable is not None:
+        argv += ["--configtable", configtable]
     argv += extra or []
     argv += list(jobs)
     return _build_parser().parse_args(argv)
@@ -94,6 +97,7 @@ def graph(
     requests: list[str] | None = None,
     patches: list[str] | None = None,
     config: list[str] | None = None,
+    configtable: str | None = None,
 ) -> dict:
     """Return DAG nodes, edges, and per-job requests for the given job TOML files."""
     try:
@@ -107,6 +111,7 @@ def graph(
             requests=requests,
             patches=patches,
             config=config,
+            configtable=configtable,
         )
         roots_nodes_dir, _results_dir = _resolve_roots(args)
         dag, combos, _forced = _build_dag_from_jobs(args, nodes_dir=roots_nodes_dir)
@@ -125,6 +130,7 @@ def outputs(
     requests: list[str] | None = None,
     patches: list[str] | None = None,
     config: list[str] | None = None,
+    configtable: str | None = None,
 ) -> dict:
     """List requested node-store and result paths for the given job TOML files."""
     try:
@@ -138,6 +144,7 @@ def outputs(
             requests=requests,
             patches=patches,
             config=config,
+            configtable=configtable,
         )
         roots_nodes_dir, roots_results_dir = _resolve_roots(args)
         dag, combos, _forced = _build_dag_from_jobs(args, nodes_dir=roots_nodes_dir)
@@ -158,6 +165,7 @@ def explain(
     requests: list[str] | None = None,
     patches: list[str] | None = None,
     config: list[str] | None = None,
+    configtable: str | None = None,
 ) -> dict:
     """Explain which RuleCalls would run and why, without executing them."""
     try:
@@ -172,6 +180,7 @@ def explain(
             requests=requests,
             patches=patches,
             config=config,
+            configtable=configtable,
             extra=extra,
         )
         return _explain_payload(args)
@@ -189,6 +198,7 @@ def doctor(
     requests: list[str] | None = None,
     patches: list[str] | None = None,
     config: list[str] | None = None,
+    configtable: str | None = None,
 ) -> dict:
     """Run preflight checks for the given job TOML files and report NF_* issues."""
     try:
@@ -202,6 +212,7 @@ def doctor(
             requests=requests,
             patches=patches,
             config=config,
+            configtable=configtable,
         )
         return _doctor_payload(args)
     except SystemExit as exc:

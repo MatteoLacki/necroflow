@@ -261,6 +261,7 @@ def _build_dag_from_jobs(args, *, nodes_dir: Path):
                     short_names=not getattr(args, "long_names", False),
                     patches=getattr(args, "patches", []),
                     config_settings=getattr(args, "config_settings", []),
+                    config_table=getattr(args, "configtable", None),
                 ),
                 args,
                 job_path,
@@ -292,8 +293,8 @@ def _build_dag_from_jobs(args, *, nodes_dir: Path):
 def _apply_cli_overrides(job_configs, args, job_path: Path):
     """Let ``--pipeline`` and ``--request`` take precedence over the job TOML.
 
-    A job whose grid varies an overridden key is rejected: the override would
-    give every point of that grid dimension the same value.
+    A job whose grid or config table varies an overridden key is rejected: the
+    override would give every one of those configurations the same value.
     """
     pipeline_spec = getattr(args, "pipeline", None)
     request_labels = getattr(args, "requests", None)
@@ -309,8 +310,8 @@ def _apply_cli_overrides(job_configs, args, job_path: Path):
             value = getattr(job_config, field)
             if seen[key] and value not in seen[key]:
                 raise ValueError(
-                    f"job TOML {job_path} grids over '{key}', which {flag} "
-                    "would replace in every grid point"
+                    f"job TOML {job_path} varies '{key}' across its expanded "
+                    f"configurations, which {flag} would make identical"
                 )
             seen[key].append(value)
         yield replace(
@@ -1230,6 +1231,16 @@ def _add_run_options(parser) -> None:
         help="Set one config value in every job, as Snakemake's --config does. "
         "Dotted keys reach nested tables; VALUE is read as TOML, else as a "
         "string; tables belong in --patch. Repeatable; applied after --patch files.",
+    )
+    parser.add_argument(
+        "--configtable",
+        default=None,
+        type=Path,
+        metavar="TABLE.csv|TABLE.tsv",
+        help="One job per row for every job given. Columns are dotted job keys "
+        "that must exist (metadata keys may be added); cells are read like "
+        "--config values and must not be empty. An 'id' column names rows; "
+        "otherwise row+1, row+2, ... Applied after --patch, before --config.",
     )
     parser.add_argument(
         "--pipeline",
