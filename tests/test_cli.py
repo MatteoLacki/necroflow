@@ -1349,10 +1349,10 @@ def test_main_rejects_duplicate_job_names_before_execution(tmp_path, factory_fil
 def test_main_rejects_colliding_grid_names_before_execution(tmp_path, factory_file):
     """Different grid values must not silently share a sanitized result name."""
     job = tmp_path / "job.toml"
-    job.write_text(f'".pipeline" = "{factory_file}:factory"\nv__grid = ["a b", "ab"]\n')
+    job.write_text(f'".pipeline" = "{factory_file}:factory"\nv__grid = ["x/", "x:"]\n')
     outdir = tmp_path / "out"
 
-    with pytest.raises(SystemExit, match="duplicate job name 'job__ab'") as caught:
+    with pytest.raises(SystemExit, match="duplicate job name 'job__x_'") as caught:
         main(["--nodes-dir", str(outdir), "--results-dir", str(outdir), str(job)])
 
     message = str(caught.value)

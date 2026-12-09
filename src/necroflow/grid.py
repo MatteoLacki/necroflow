@@ -58,15 +58,14 @@ def _expand_aot_element(elem_table, grid_suffixes):
         names = list(local_grids)
         values = [local_grids[n] for n in names]
         results = []
-        for combo in product(*values):
+        for positions in product(*(range(len(v)) for v in values)):
             variant = _aot_elem_to_plain_table(base)
-            for k, v in zip(names, combo):
-                set_nested_value(variant, k, v)
+            for k, vals, i in zip(names, values, positions):
+                set_nested_value(variant, k, vals[i])
             if explicit_label is not None:
                 dimensions = "__".join(
-                    f"{name.replace('.', '_')}+"
-                    f"{value_to_string(value, local_grids[name][0])}"
-                    for name, value in zip(names, combo)
+                    f"{name.replace('.', '_')}+{_grid_value_label(vals, i)}"
+                    for name, vals, i in zip(names, values, positions)
                 )
                 variant["__label"] = f"{explicit_label}__{dimensions}"
             results.append(variant)
@@ -211,6 +210,39 @@ def value_to_string(value, base_value=None):
     return sanitize_for_filename(str(value))
 
 
+def _distinct_string_labels(values):
+    """Label each string by the tokens left once those all values share are cut.
+
+    Shared leading and trailing tokens go, so ``/data/s1.fastq.gz`` and
+    ``/data/s2.fastq.gz`` become ``s1`` and ``s2``. Returns None unless every
+    value is a string and the labels come out non-empty and unique.
+    """
+    if len(values) < 2 or not all(isinstance(v, str) for v in values):
+        return None
+    tokens = [re.findall(r"\w+", v) for v in values]
+    shortest = min(len(t) for t in tokens)
+    prefix = 0
+    while prefix < shortest and len({t[prefix] for t in tokens}) == 1:
+        prefix += 1
+    suffix = 0
+    while suffix < shortest - prefix and len({t[-1 - suffix] for t in tokens}) == 1:
+        suffix += 1
+    labels = [
+        sanitize_for_filename("_".join(t[prefix : len(t) - suffix])) for t in tokens
+    ]
+    if "" in labels or len(set(labels)) != len(labels):
+        return None
+    return labels
+
+
+def _grid_value_label(values, index):
+    """Name one value of a grid, the same way whichever position it holds."""
+    distinct = _distinct_string_labels(values)
+    if distinct is not None:
+        return distinct[index]
+    return value_to_string(values[index], values[0])
+
+
 def shorten_param_name(name):
     return name.split(".")[-1]
 
@@ -349,6 +381,11 @@ def iter_configs(
         name: get_nested_value(result_doc, name) for name in grid_params
     }
     grid_labels, grid_params = _split_grid_labels(grid_params)
+    for name, vals in grid_params.items():
+        if name not in grid_labels:
+            distinct = _distinct_string_labels(vals)
+            if distinct is not None:
+                grid_labels[name] = distinct
     value_only_keys = _compute_value_only_keys(
         grid_params, grid_labels, base_scalar_values, short_names
     )

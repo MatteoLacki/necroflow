@@ -250,6 +250,36 @@ def test_short_names_omits_key_for_unambiguous_string_values():
     assert [label for label, _ in results] == ["exp__alpha", "exp__beta"]
 
 
+def test_string_grid_values_are_named_by_what_tells_them_apart():
+    """Every value drops the tokens all share, the first one included."""
+    doc = parse(
+        'path__grid = ["/data/s1.fastq.gz", "/data/s2.fastq.gz"]\n'
+        "[sample]\n"
+        'fastq__grid = ["/data/s1.fastq.gz", "/data/s2.fastq.gz"]\n'
+    )
+    results = list(iter_configs(doc, base_stem="job"))
+    assert [label for label, _ in results] == [
+        "job__path+s1__sample_fastq+s1",
+        "job__path+s1__sample_fastq+s2",
+        "job__path+s2__sample_fastq+s1",
+        "job__path+s2__sample_fastq+s2",
+    ]
+
+
+def test_labelled_table_grid_names_nested_string_values_symmetrically():
+    """A grid nested in a labelled table names its first value like the rest."""
+    doc = parse(
+        "[[sample__grid]]\n"
+        '__label = "mouse"\n'
+        'fastq__grid = ["/data/m1.fastq.gz", "/data/m2.fastq.gz"]\n'
+    )
+    results = list(iter_configs(doc, base_stem="job"))
+    assert [label for label, _ in results] == [
+        "job__sample+mouse__fastq+m1",
+        "job__sample+mouse__fastq+m2",
+    ]
+
+
 def test_short_names_rejects_colliding_leaf_names():
     """Distinct nested parameters that shorten to the same leaf name must not silently collide."""
     doc = parse("[model]\nwidth__grid = [64, 128]\n\n[optim]\nwidth__grid = [1, 2]\n")
