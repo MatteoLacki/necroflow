@@ -110,7 +110,7 @@ value = "child"      # child = {value = "child", nested = {shared = "base"}}
 Inheritance resolves after grid expansion, may chain, and rejects cycles and
 missing or non-table bases.
 
-## Patches
+## Patches and `--config`
 
 `--patch PATCH.toml` merges a TOML file over every job given, before grid
 expansion. Patches are repeatable and apply in order; paths are taken as given
@@ -129,8 +129,26 @@ necroflow run --patch quick.toml job.toml
 Tables merge key by key; any other value, arrays included, is replaced. A patch
 key also replaces its other grid form: `x` replaces `x__grid` and `x__grid`
 replaces `x`, so a patch can fix a gridded value or grid a fixed one.
-Precedence, lowest first: job TOML, patches in order, then `--pipeline` and
-`--request`. Results keep the job file's name. In Python, pass
-`iter_job_configs(path, patches=[...])`.
+
+For a single value, `--config KEY=VALUE` works like Snakemake's option of the
+same name, without writing a file:
+
+```bash
+necroflow run --config sample.fastq=/data/s7.fastq.gz --config threads=8 job.toml
+```
+
+Dotted keys reach nested tables, so `sample.fastq` is `fastq` in `[sample]`.
+`VALUE` is read as a TOML value: `8` is an integer, `false` a boolean and
+`[1, 2]` an array. Text that is not valid TOML is kept as a string, so paths need
+no quotes; quote TOML-style to keep a string that would parse, as in
+`--config 'name="true"'`. Each setting is merged like a one-key patch, so
+`--config 'x__grid=[1, 2]'` grids `x` and `--config x=1` replaces `x__grid`.
+Values are single values or arrays of them; tables, inline or inside an array,
+are rejected and belong in a patch file. Keys containing dots cannot be
+addressed.
+
+Precedence, lowest first: job TOML, patches in order, `--config` values in
+order, then `--pipeline` and `--request`. Results keep the job file's name. In
+Python, pass `iter_job_configs(path, patches=[...], config_settings=[...])`.
 
 [Previous: Command-Line Interface](cli.md) | [README](../README.md) | [Next: Config Validation](config-validation.md)

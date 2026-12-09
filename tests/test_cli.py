@@ -622,6 +622,73 @@ def test_patches_apply_in_order_and_keep_table_grids(tmp_path):
     ]
 
 
+def test_config_settings_read_toml_values_and_fall_back_to_strings(tmp_path):
+    job = tmp_path / "job.toml"
+    job.write_text('v = "base"\n[sample]\nfastq__grid = ["a", "b"]\nref = "hg38"\n')
+    settings = [
+        "sample.fastq=/data/s7.fastq.gz",
+        "threads=8",
+        "do_sort=false",
+        'name="true"',
+        "sizes=[1, 2]",
+        "v=a=b",
+    ]
+    (loaded,) = iter_job_configs(job, config_settings=settings)
+    assert loaded.config == {
+        "v": "a=b",
+        "sample": {"fastq": "/data/s7.fastq.gz", "ref": "hg38"},
+        "threads": 8,
+        "do_sort": False,
+        "name": "true",
+        "sizes": [1, 2],
+    }
+
+
+def test_config_settings_apply_after_patches_and_can_grid(tmp_path):
+    configs = _patched_configs(tmp_path, 'v = "base"\n', 'v = "patched"\n')
+    assert [config for _, config, _ in configs] == [{"v": "patched"}]
+    job = tmp_path / "job.toml"
+    loaded = iter_job_configs(
+        job, patches=[tmp_path / "patch0.toml"], config_settings=["v__grid=[1, 2]"]
+    )
+    assert [job_config.config for job_config in loaded] == [{"v": 1}, {"v": 2}]
+
+
+@pytest.mark.parametrize(
+    "setting", ["t={a = 1}", "t__grid=[{a = 1}, {a = 2}]", "t=[[1], [{a = 1}]]"]
+)
+def test_config_settings_reject_tables(job_toml, setting):
+    with pytest.raises(ValueError, match="not tables; put .* in a --patch file"):
+        list(iter_job_configs(job_toml, config_settings=[setting]))
+
+
+def test_config_settings_grid_over_lists(job_toml):
+    loaded = iter_job_configs(
+        job_toml, config_settings=['.requests__grid=[["a"], ["b"]]']
+    )
+    assert [job_config.request_labels for job_config in loaded] == [["a"], ["b"]]
+
+
+@pytest.mark.parametrize("setting", ["novalue", "=1", "a..b=1"])
+def test_malformed_config_settings_are_rejected(job_toml, setting):
+    with pytest.raises(ValueError, match="--config expects KEY=VALUE"):
+        list(iter_job_configs(job_toml, config_settings=[setting]))
+
+
+def test_cli_config_sets_a_value_in_every_job(tmp_path, factory_file):
+    job = tmp_path / "job.toml"
+    job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
+    outdir = tmp_path / "out"
+
+    main(
+        ["--nodes-dir", str(outdir), "--results-dir", str(outdir)]
+        + ["--config", "v=changed", "--request", "a", str(job)]
+    )
+
+    a_path = _real_output(outdir, "a.txt")
+    assert "changed" in (a_path.parent / ".rip" / "dependencies.toml").read_text()
+
+
 def test_missing_patch_file_is_reported(tmp_path, job_toml):
     with pytest.raises(FileNotFoundError, match="patch file not found"):
         list(iter_job_configs(job_toml, patches=[tmp_path / "missing.toml"]))

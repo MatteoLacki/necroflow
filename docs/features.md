@@ -83,7 +83,7 @@ A compact map of what necroflow does today.
 - full 64-character provenance path component
 - filesystem cache as source of truth
 - framework-owned recipe- and lineage-aware identity
-- explicit shellpath included in the recipe
+- shellpath included in the recipe; the resolved `/bin/sh` when none is given
 - path length validation
 - destination-filesystem result-path preflight before copying
 - output content hashes trusted while their stat signature is unchanged
@@ -175,12 +175,16 @@ A compact map of what necroflow does today.
 - CLI-supplied Pipeline via `build_workflow(P, config) -> None`
 - `.requests` target selection; defaults to all labelled sinks
   - repeatable `--request LABEL` takes precedence for every job given
+  - a grid over an overridden key (`.pipeline__grid`, `.requests__grid`) is rejected
 - metadata-stripped config passed to workflow
 - `__grid` expansion, including metadata keys such as `.pipeline__grid`
 - `.extends` table inheritance within one job TOML
 - `--patch PATCH.toml` merged over every job before grid expansion; `x` replaces `x__grid` and vice versa
+- `--config KEY=VALUE` sets one value in every job, as in Snakemake; dotted keys, TOML values, applied after patches
+  - values and arrays of values only; tables go in a `--patch` file
 - multiple job files
 - short deterministic combo labels; `--long-names` includes full parameter paths
+  - string grid values named by the tokens that tell them apart (`s1`, `s2` for `/data/s1.fastq.gz`, `/data/s2.fastq.gz`)
 - duplicate job and expanded result-label rejection
 
 ## Validation

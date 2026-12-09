@@ -260,6 +260,7 @@ def _build_dag_from_jobs(args, *, nodes_dir: Path):
                     require_pipeline=getattr(args, "pipeline", None) is None,
                     short_names=not getattr(args, "long_names", False),
                     patches=getattr(args, "patches", []),
+                    config_settings=getattr(args, "config_settings", []),
                 ),
                 args,
                 job_path,
@@ -1219,6 +1220,16 @@ def _add_run_options(parser) -> None:
         metavar="PATCH.toml",
         help="TOML merged over every job before grid expansion; patch keys win, "
         "and x replaces x__grid or vice versa. Repeatable, applied in order.",
+    )
+    parser.add_argument(
+        "--config",
+        action="append",
+        default=[],
+        dest="config_settings",
+        metavar="KEY=VALUE",
+        help="Set one config value in every job, as Snakemake's --config does. "
+        "Dotted keys reach nested tables; VALUE is read as TOML, else as a "
+        "string; tables belong in --patch. Repeatable; applied after --patch files.",
     )
     parser.add_argument(
         "--pipeline",

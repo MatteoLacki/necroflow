@@ -11,7 +11,7 @@ from typing import Any, Callable, Iterator, Sequence
 
 import tomlkit
 
-from necroflow.grid import iter_configs
+from necroflow.grid import iter_configs, path_parts
 
 
 def _module_name(path: Path) -> str:
@@ -155,6 +155,37 @@ def _apply_patch(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
+def _contains_table(value: Any) -> bool:
+    if isinstance(value, dict):
+        return True
+    return isinstance(value, list) and any(_contains_table(item) for item in value)
+
+
+def _config_setting(setting: str) -> dict[str, Any]:
+    """Turn one ``KEY=VALUE`` setting into a patch.
+
+    Dotted keys address nested tables. VALUE is read as a TOML value, so
+    ``8`` is an integer and ``false`` a boolean; text that is not TOML is
+    kept as a string, so paths need no quotes. Tables, inline or inside an
+    array, are rejected: they belong in a ``--patch`` file.
+    """
+    key, separator, text = setting.partition("=")
+    parts = path_parts(key)
+    if not separator or not all(parts):
+        raise ValueError(f"--config expects KEY=VALUE, got {setting!r}")
+    try:
+        value: Any = tomlkit.parse(f"value = {text}").unwrap()["value"]
+    except tomlkit.exceptions.TOMLKitError:
+        value = text
+    if _contains_table(value):
+        raise ValueError(
+            f"--config sets values, not tables; put {setting!r} in a --patch file"
+        )
+    for part in reversed(parts):
+        value = {part: value}
+    return value
+
+
 def _load_toml(path: Path, *, kind: str) -> tomlkit.TOMLDocument:
     if not path.exists():
         raise FileNotFoundError(f"{kind} file not found: {path}")
@@ -167,19 +198,23 @@ def iter_job_configs(
     require_pipeline: bool = False,
     short_names: bool = False,
     patches: Sequence[str | Path] = (),
+    config_settings: Sequence[str] = (),
 ) -> Iterator[JobConfig]:
     """Yield metadata-stripped job configs after TOML grid expansion.
 
-    ``patches`` are TOML files merged over the job, in order, before its grids
-    are expanded; see ``_apply_patch``.
+    ``patches`` are TOML files, then ``config_settings`` are ``KEY=VALUE``
+    strings, merged over the job in order before its grids are expanded; see
+    ``_apply_patch`` and ``_config_setting``.
     """
     job_path = Path(path)
     doc = _load_toml(job_path, kind="job")
-    if patches:
+    if patches or config_settings:
         merged = doc.unwrap()
         for patch_path in patches:
             patch = _load_toml(Path(patch_path), kind="patch").unwrap()
             merged = _apply_patch(merged, patch)
+        for setting in config_settings:
+            merged = _apply_patch(merged, _config_setting(setting))
         # Round-trip so arrays of tables become tomlkit AoTs for table grids.
         doc = tomlkit.parse(tomlkit.dumps(merged))
     for label, config_dict in iter_configs(
