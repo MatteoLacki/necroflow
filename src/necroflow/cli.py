@@ -259,6 +259,7 @@ def _build_dag_from_jobs(args, *, nodes_dir: Path):
                     job_path,
                     require_pipeline=getattr(args, "pipeline", None) is None,
                     short_names=not getattr(args, "long_names", False),
+                    patches=getattr(args, "patches", []),
                 ),
                 args,
                 job_path,
@@ -1209,6 +1210,15 @@ def _add_run_options(parser) -> None:
         nargs="+",
         metavar="JOB.toml",
         help="Job TOML file(s). Each defines a pipeline, optional request, and config params.",
+    )
+    parser.add_argument(
+        "--patch",
+        action="append",
+        default=[],
+        dest="patches",
+        metavar="PATCH.toml",
+        help="TOML merged over every job before grid expansion; patch keys win, "
+        "and x replaces x__grid or vice versa. Repeatable, applied in order.",
     )
     parser.add_argument(
         "--pipeline",

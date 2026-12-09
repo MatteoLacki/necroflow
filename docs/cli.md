@@ -39,7 +39,7 @@ necroflow [--nodes-dir nodes] [--results-dir results] [-c N|all] \
           [--invalidate LABEL ...] [--reap NAME ...] [--reap-file PATH] \
           [--validation PATH.py:FUNCTION ...] [--scheduler NAME|PATH.py:FUNCTION] [--shellpath PATH] \
           [--hasher NAME|PATH.py:CLASS] [--reporter PATH.py:FUNCTION] \
-          [--long-names] [--pipeline PATH.py:FUNCTION] [--request LABEL ...] \
+          [--long-names] [--patch PATCH.toml ...] [--pipeline PATH.py:FUNCTION] [--request LABEL ...] \
           JOB.toml [JOB2.toml ...]
 ```
 
@@ -61,6 +61,7 @@ necroflow [--nodes-dir nodes] [--results-dir results] [-c N|all] \
 | `--hasher NAME|PATH.py:CLASS` | Output content hasher: `blake3` (default), `sha256`, or a local class with `name` and `hash_path(path, threads)`. Switching makes every consumer rerun once. |
 | `--reporter PATH.py:FUNCTION` | Call a local Python function for each job's completed execution summary. Run only. |
 | `--shellpath PATH` | Executable shell for string commands, e.g. `/bin/bash`. Defaults to Python's system shell behavior. |
+| `--patch PATCH.toml` | TOML merged over every job given, before grid expansion; patch keys win and `x` replaces `x__grid` (or vice versa). Repeatable, applied in order. See [Patches](job-toml.md#patches). |
 | `--pipeline PATH.py:FUNCTION` | Workflow for every job given, taking precedence over each job's `.pipeline`; jobs may then omit `.pipeline`. |
 | `--request LABEL` | Pipeline label to request in every job given, taking precedence over each job's `.requests`. Repeatable. |
 | `--long-names` | Use full nested parameter paths in generated job/result labels (`job__ref+hg38`) instead of the default short, deduplicated form (`job__hg38`). See [Job TOML and Parameter Grids](job-toml.md). |
@@ -71,13 +72,15 @@ necroflow --reap quick --reap-file reap.toml job.toml
 ```
 
 The command line takes precedence over the job TOML: `--pipeline` and
-`--request` replace `.pipeline` and `.requests` in every job given. A job that
+`--request` replace `.pipeline` and `.requests` in every job given, after any
+`--patch` files have been merged. A job that
 grids over an overridden key (`.pipeline__grid`, `.requests__grid`) is rejected,
 since the override would make every point of that grid dimension identical.
 
 ```bash
 necroflow run --request counts job.toml
 necroflow run --pipeline pipeline.py:build --request counts --request qc config.toml
+necroflow run --patch quick.toml job.toml
 ```
 
 `--invalidate` and `--reap` do not override `.requests` and do not request extra outputs. They only mark matching labels stale when those labels are already in the active requested subgraph. A `reap.toml` file contains top-level named label lists:

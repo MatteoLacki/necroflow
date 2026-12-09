@@ -7,7 +7,7 @@ import sys
 from functools import cache
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterator, Sequence
 
 import tomlkit
 
@@ -132,17 +132,56 @@ def _resolve_extends(config: dict[str, Any]) -> dict[str, Any]:
     return resolved
 
 
+_GRID_SUFFIX = "__grid"
+
+
+def _apply_patch(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    """Deep-merge a patch over a job config before its grids are expanded.
+
+    Tables merge key by key; anything else is replaced. A patch key also
+    replaces the base key's other form, so ``x`` replaces ``x__grid`` and
+    ``x__grid`` replaces ``x``.
+    """
+    merged = dict(base)
+    for name, value in patch.items():
+        stem = name.removesuffix(_GRID_SUFFIX)
+        for other in (stem, stem + _GRID_SUFFIX):
+            if other != name:
+                merged.pop(other, None)
+        inherited = merged.get(name)
+        if isinstance(inherited, dict) and isinstance(value, dict):
+            value = _apply_patch(inherited, value)
+        merged[name] = value
+    return merged
+
+
+def _load_toml(path: Path, *, kind: str) -> tomlkit.TOMLDocument:
+    if not path.exists():
+        raise FileNotFoundError(f"{kind} file not found: {path}")
+    return tomlkit.parse(path.read_text(encoding="utf-8"))
+
+
 def iter_job_configs(
     path: str | Path,
     *,
     require_pipeline: bool = False,
     short_names: bool = False,
+    patches: Sequence[str | Path] = (),
 ) -> Iterator[JobConfig]:
-    """Yield metadata-stripped job configs after TOML grid expansion."""
+    """Yield metadata-stripped job configs after TOML grid expansion.
+
+    ``patches`` are TOML files merged over the job, in order, before its grids
+    are expanded; see ``_apply_patch``.
+    """
     job_path = Path(path)
-    if not job_path.exists():
-        raise FileNotFoundError(f"job file not found: {job_path}")
-    doc = tomlkit.parse(job_path.read_text(encoding="utf-8"))
+    doc = _load_toml(job_path, kind="job")
+    if patches:
+        merged = doc.unwrap()
+        for patch_path in patches:
+            patch = _load_toml(Path(patch_path), kind="patch").unwrap()
+            merged = _apply_patch(merged, patch)
+        # Round-trip so arrays of tables become tomlkit AoTs for table grids.
+        doc = tomlkit.parse(tomlkit.dumps(merged))
     for label, config_dict in iter_configs(
         doc, base_stem=job_path.stem, short_names=short_names
     ):

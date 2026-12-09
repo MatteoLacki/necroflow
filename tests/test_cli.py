@@ -16,6 +16,7 @@ import tomlkit
 import pytest
 
 import necroflow.cli as cli_core
+from necroflow.config import iter_job_configs
 from necroflow.planning import plan_execution
 from necroflow.tgf import render_dot
 from pathlib import Path
@@ -565,6 +566,85 @@ def test_cli_override_rejects_a_grid_over_the_overridden_key(
             ["--nodes-dir", str(outdir), "--results-dir", str(outdir)]
             + [flag, value, str(job)]
         )
+
+
+def _patched_configs(tmp_path, job_text, *patch_texts):
+    job = tmp_path / "job.toml"
+    job.write_text(job_text)
+    patches = []
+    for index, text in enumerate(patch_texts):
+        patch = tmp_path / f"patch{index}.toml"
+        patch.write_text(text)
+        patches.append(patch)
+    return [
+        (job_config.label, job_config.config, job_config.request_labels)
+        for job_config in iter_job_configs(job, patches=patches)
+    ]
+
+
+def test_patch_deep_merges_tables_and_replaces_other_values(tmp_path):
+    configs = _patched_configs(
+        tmp_path,
+        'v = "base"\nkeep = 1\n[tool]\nmode = "a"\nlevel = 1\n',
+        'v = "patched"\n".requests" = ["a"]\n[tool]\nmode = "b"\n',
+    )
+    assert configs == [
+        (
+            "job",
+            {"v": "patched", "keep": 1, "tool": {"mode": "b", "level": 1}},
+            ["a"],
+        )
+    ]
+
+
+def test_patch_scalar_replaces_a_grid_and_a_grid_replaces_a_scalar(tmp_path):
+    configs = _patched_configs(
+        tmp_path,
+        'v__grid = ["one", "two"]\nw = 1\n[t]\nu__grid = [1, 2]\n',
+        'v = "only"\nw__grid = [1, 2]\n[t]\nu = 3\n',
+    )
+    assert [config for _, config, _ in configs] == [
+        {"v": "only", "w": 1, "t": {"u": 3}},
+        {"v": "only", "w": 2, "t": {"u": 3}},
+    ]
+
+
+def test_patches_apply_in_order_and_keep_table_grids(tmp_path):
+    configs = _patched_configs(
+        tmp_path,
+        'v = "base"\n',
+        'v = "first"\n[[setup__grid]]\nref = "hg38"\n[[setup__grid]]\nref = "mm10"\n',
+        'v = "second"\n',
+    )
+    assert [config for _, config, _ in configs] == [
+        {"v": "second", "setup": {"ref": "hg38"}},
+        {"v": "second", "setup": {"ref": "mm10"}},
+    ]
+
+
+def test_missing_patch_file_is_reported(tmp_path, job_toml):
+    with pytest.raises(FileNotFoundError, match="patch file not found"):
+        list(iter_job_configs(job_toml, patches=[tmp_path / "missing.toml"]))
+
+
+def test_cli_patch_supplies_requests_and_cli_request_beats_it(tmp_path, factory_file):
+    job = tmp_path / "job.toml"
+    job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
+    patch = tmp_path / "quick.toml"
+    patch.write_text('".requests" = ["b"]\n')
+    roots = [
+        "--nodes-dir",
+        str(tmp_path / "out"),
+        "--results-dir",
+        str(tmp_path / "out"),
+    ]
+
+    main([*roots, "--patch", str(patch), "--request", "a", str(job)])
+    assert _built_files(tmp_path / "out", "a.txt")
+    assert not _built_files(tmp_path / "out", "b.txt")
+
+    main([*roots, "--patch", str(patch), str(job)])
+    assert _built_files(tmp_path / "out", "b.txt")
 
 
 def test_main_invalidate_inactive_label_does_not_request_it(tmp_path, factory_file):

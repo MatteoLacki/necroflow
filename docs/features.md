@@ -177,6 +177,8 @@ A compact map of what necroflow does today.
   - repeatable `--request LABEL` takes precedence for every job given
 - metadata-stripped config passed to workflow
 - `__grid` expansion, including metadata keys such as `.pipeline__grid`
+- `.extends` table inheritance within one job TOML
+- `--patch PATCH.toml` merged over every job before grid expansion; `x` replaces `x__grid` and vice versa
 - multiple job files
 - short deterministic combo labels; `--long-names` includes full parameter paths
 - duplicate job and expanded result-label rejection

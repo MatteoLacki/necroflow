@@ -79,16 +79,19 @@ def test_outputs_lists_requested_result_path(job_toml, roots):
 
 
 def test_outputs_accepts_pipeline_and_requests_overrides(tmp_path, factory_file, roots):
-    """outputs() passes pipeline and requests through like --pipeline/--request."""
+    """outputs() passes pipeline, requests and patches through like the CLI flags."""
     nodes_dir, results_dir = roots
     job = tmp_path / "bare.toml"
-    job.write_text('v = "hello"\n')
+    job.write_text('v = "base"\n')
+    patch = tmp_path / "patch.toml"
+    patch.write_text('v = "hello"\n')
     payload = mcp_server.outputs(
         [str(job)],
         nodes_dir=nodes_dir,
         results_dir=results_dir,
         pipeline=f"{factory_file}:factory",
         requests=["a"],
+        patches=[str(patch)],
     )
     [job_payload] = payload["jobs"]
     [requested] = job_payload["requested"]

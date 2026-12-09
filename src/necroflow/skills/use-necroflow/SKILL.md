@@ -89,7 +89,8 @@ generated README. Use `necroflow run --help` for runtime options.
   `P["sample/result"] = node`. `.requests` selects those labels, not filenames.
   Omitting `.requests` requests labelled sinks. `--request LABEL` and
   `--pipeline PATH.py:FUNCTION` on the command line take precedence over
-  `.requests` and `.pipeline`. Returning a Node does not label it.
+  `.requests` and `.pipeline`. `--patch PATCH.toml` merges a TOML file over
+  every job before grid expansion, e.g. to keep requests in a separate file. Returning a Node does not label it.
 - Use `P.subpipeline("sample")` for reusable labelled fragments. Labels do not
   affect fingerprints. CLI finishes construction automatically; direct Python
   callers use `P.finish()`, `dag.require(...)`, then `dag.run()`.

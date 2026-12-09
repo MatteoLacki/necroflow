@@ -91,4 +91,46 @@ Pass `--long-names` to use full nested parameter paths instead:
 Grid expansion also applies to `pipeline` itself, so a single job TOML can fan
 out across different workflow functions.
 
+## Table inheritance with `.extends`
+
+Within one job TOML, a top-level table can inherit another table by its dotted
+path. The tables merge deeply and the child's values win:
+
+```toml
+[base]
+value = "base"
+[base.nested]
+shared = "base"
+
+[child]
+".extends" = "base"
+value = "child"      # child = {value = "child", nested = {shared = "base"}}
+```
+
+Inheritance resolves after grid expansion, may chain, and rejects cycles and
+missing or non-table bases.
+
+## Patches
+
+`--patch PATCH.toml` merges a TOML file over every job given, before grid
+expansion. Patches are repeatable and apply in order; paths are taken as given
+and nothing inside a patch is resolved relative to it. A typical use keeps
+requests apart from the job:
+
+```toml
+# quick.toml
+".requests" = ["counts", "qc"]
+```
+
+```bash
+necroflow run --patch quick.toml job.toml
+```
+
+Tables merge key by key; any other value, arrays included, is replaced. A patch
+key also replaces its other grid form: `x` replaces `x__grid` and `x__grid`
+replaces `x`, so a patch can fix a gridded value or grid a fixed one.
+Precedence, lowest first: job TOML, patches in order, then `--pipeline` and
+`--request`. Results keep the job file's name. In Python, pass
+`iter_job_configs(path, patches=[...])`.
+
 [Previous: Command-Line Interface](cli.md) | [README](../README.md) | [Next: Config Validation](config-validation.md)
