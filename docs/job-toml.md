@@ -7,7 +7,8 @@
 An toml-based job config,
 ```toml
 # job.toml
-# required — path resolved from the directory where necroflow is invoked
+# required unless --pipeline is given — path resolved from the directory
+# where necroflow is invoked
 ".pipeline" = "path/to/factory.py:function_name"
 
 # optional — Pipeline labels to request (defaults to all sink labels)
@@ -29,6 +30,10 @@ reaches the workflow. User config can freely use names such as `pipeline` or `re
 The loaded callable must have the shape `build_workflow(P: Pipeline, config: dict) ->
 None`. Necroflow constructs `P` with `--nodes-dir` and `--shellpath` before
 invoking the workflow.
+
+`--pipeline PATH.py:FUNCTION` and repeatable `--request LABEL` on the command
+line take precedence over `.pipeline` and `.requests` for every job given; see
+[Command-Line Interface](cli.md).
 
 `.requests` must be an array of strings. Each string is an exact Pipeline label;
 labels may be canonical relative POSIX paths such as `dataset/qc`. The visible

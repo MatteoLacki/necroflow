@@ -87,7 +87,9 @@ generated README. Use `necroflow run --help` for runtime options.
   timestamp-preserving external edits are unsupported.
 - `@workflow` supplies rule ownership. Publish outputs with `P.name = node` or
   `P["sample/result"] = node`. `.requests` selects those labels, not filenames.
-  Omitting `.requests` requests labelled sinks. Returning a Node does not label it.
+  Omitting `.requests` requests labelled sinks. `--request LABEL` and
+  `--pipeline PATH.py:FUNCTION` on the command line take precedence over
+  `.requests` and `.pipeline`. Returning a Node does not label it.
 - Use `P.subpipeline("sample")` for reusable labelled fragments. Labels do not
   affect fingerprints. CLI finishes construction automatically; direct Python
   callers use `P.finish()`, `dag.require(...)`, then `dag.run()`.

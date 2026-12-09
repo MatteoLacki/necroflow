@@ -125,8 +125,20 @@ def extract_grids_from_doc(doc, grid_suffixes):
 # ── nested helpers ────────────────────────────────────────────────────────────
 
 
+def _path_parts(path):
+    """Split a dotted grid path, keeping a metadata key's leading dot.
+
+    ``.pipeline`` names the top-level ``.pipeline`` key, not ``pipeline``
+    inside a table with an empty name.
+    """
+    if path.startswith("."):
+        first, *rest = path[1:].split(".")
+        return [f".{first}", *rest]
+    return path.split(".")
+
+
 def set_nested_value(doc, path, value):
-    parts = path.split(".")
+    parts = _path_parts(path)
     current = doc
     for part in parts[:-1]:
         if part not in current:
@@ -137,7 +149,7 @@ def set_nested_value(doc, path, value):
 
 def get_nested_value(doc, path):
     current = doc
-    for part in path.split("."):
+    for part in _path_parts(path):
         if part not in current:
             return None
         current = current[part]

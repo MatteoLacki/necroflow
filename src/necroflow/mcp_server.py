@@ -51,6 +51,8 @@ def _root_args(
     nodes_dir: str | None = None,
     results_dir: str | None = None,
     resources: str | None = None,
+    pipeline: str | None = None,
+    requests: list[str] | None = None,
     extra: list[str] | None = None,
 ):
     """Parse CLI args for one subcommand, mirroring `necroflow COMMAND ...`."""
@@ -61,6 +63,10 @@ def _root_args(
         argv += ["--results-dir", results_dir]
     if resources is not None:
         argv += ["--resources", resources]
+    if pipeline is not None:
+        argv += ["--pipeline", pipeline]
+    for label in requests or []:
+        argv += ["--request", label]
     argv += extra or []
     argv += list(jobs)
     return _build_parser().parse_args(argv)
@@ -78,6 +84,8 @@ def graph(
     nodes_dir: str | None = None,
     results_dir: str | None = None,
     resources: str | None = None,
+    pipeline: str | None = None,
+    requests: list[str] | None = None,
 ) -> dict:
     """Return DAG nodes, edges, and per-job requests for the given job TOML files."""
     try:
@@ -87,6 +95,8 @@ def graph(
             nodes_dir=nodes_dir,
             results_dir=results_dir,
             resources=resources,
+            pipeline=pipeline,
+            requests=requests,
         )
         roots_nodes_dir, _results_dir = _resolve_roots(args)
         dag, combos, _forced = _build_dag_from_jobs(args, nodes_dir=roots_nodes_dir)
@@ -101,6 +111,8 @@ def outputs(
     nodes_dir: str | None = None,
     results_dir: str | None = None,
     resources: str | None = None,
+    pipeline: str | None = None,
+    requests: list[str] | None = None,
 ) -> dict:
     """List requested node-store and result paths for the given job TOML files."""
     try:
@@ -110,6 +122,8 @@ def outputs(
             nodes_dir=nodes_dir,
             results_dir=results_dir,
             resources=resources,
+            pipeline=pipeline,
+            requests=requests,
         )
         roots_nodes_dir, roots_results_dir = _resolve_roots(args)
         dag, combos, _forced = _build_dag_from_jobs(args, nodes_dir=roots_nodes_dir)
@@ -126,6 +140,8 @@ def explain(
     nodes_dir: str | None = None,
     results_dir: str | None = None,
     resources: str | None = None,
+    pipeline: str | None = None,
+    requests: list[str] | None = None,
 ) -> dict:
     """Explain which RuleCalls would run and why, without executing them."""
     try:
@@ -136,6 +152,8 @@ def explain(
             nodes_dir=nodes_dir,
             results_dir=results_dir,
             resources=resources,
+            pipeline=pipeline,
+            requests=requests,
             extra=extra,
         )
         return _explain_payload(args)
@@ -149,6 +167,8 @@ def doctor(
     nodes_dir: str | None = None,
     results_dir: str | None = None,
     resources: str | None = None,
+    pipeline: str | None = None,
+    requests: list[str] | None = None,
 ) -> dict:
     """Run preflight checks for the given job TOML files and report NF_* issues."""
     try:
@@ -158,6 +178,8 @@ def doctor(
             nodes_dir=nodes_dir,
             results_dir=results_dir,
             resources=resources,
+            pipeline=pipeline,
+            requests=requests,
         )
         return _doctor_payload(args)
     except SystemExit as exc:

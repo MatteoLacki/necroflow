@@ -34,7 +34,7 @@ import shutil
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
@@ -254,10 +254,14 @@ def _build_dag_from_jobs(args, *, nodes_dir: Path):
     for job_path_str in args.jobs:
         job_path = Path(job_path_str)
         try:
-            job_configs = iter_job_configs(
+            job_configs = _apply_cli_overrides(
+                iter_job_configs(
+                    job_path,
+                    require_pipeline=getattr(args, "pipeline", None) is None,
+                    short_names=not getattr(args, "long_names", False),
+                ),
+                args,
                 job_path,
-                require_pipeline=True,
-                short_names=not getattr(args, "long_names", False),
             )
             for index, job_config in enumerate(job_configs, start=1):
                 _claim_job_name(job_origins, job_config.label, job_path, index)
@@ -281,6 +285,41 @@ def _build_dag_from_jobs(args, *, nodes_dir: Path):
     except ValueError as exc:
         raise SystemExit(f"error: {exc}") from exc
     return dag, combos, forced_stale_call_keys
+
+
+def _apply_cli_overrides(job_configs, args, job_path: Path):
+    """Let ``--pipeline`` and ``--request`` take precedence over the job TOML.
+
+    A job whose grid varies an overridden key is rejected: the override would
+    give every point of that grid dimension the same value.
+    """
+    pipeline_spec = getattr(args, "pipeline", None)
+    request_labels = getattr(args, "requests", None)
+    overrides = {
+        ".pipeline": ("--pipeline", pipeline_spec, "pipeline_spec"),
+        ".requests": ("--request", request_labels, "request_labels"),
+    }
+    seen: dict[str, list] = {key: [] for key in overrides}
+    for job_config in job_configs:
+        for key, (flag, override, field) in overrides.items():
+            if override is None:
+                continue
+            value = getattr(job_config, field)
+            if seen[key] and value not in seen[key]:
+                raise ValueError(
+                    f"job TOML {job_path} grids over '{key}', which {flag} "
+                    "would replace in every grid point"
+                )
+            seen[key].append(value)
+        yield replace(
+            job_config,
+            pipeline_spec=pipeline_spec or job_config.pipeline_spec,
+            request_labels=(
+                job_config.request_labels
+                if request_labels is None
+                else list(request_labels)
+            ),
+        )
 
 
 def _new_dag(args, nodes_dir: Path) -> DAG:
@@ -1170,6 +1209,21 @@ def _add_run_options(parser) -> None:
         nargs="+",
         metavar="JOB.toml",
         help="Job TOML file(s). Each defines a pipeline, optional request, and config params.",
+    )
+    parser.add_argument(
+        "--pipeline",
+        default=None,
+        metavar="PATH.py:FUNCTION",
+        help="Workflow for every job, taking precedence over each job's '.pipeline'.",
+    )
+    parser.add_argument(
+        "--request",
+        action="append",
+        default=None,
+        dest="requests",
+        metavar="LABEL",
+        help="Pipeline label to request in every job, taking precedence over "
+        "each job's '.requests'. Repeatable.",
     )
     parser.add_argument(
         "--nodes-dir",

@@ -769,7 +769,8 @@ a nested workflow cannot freeze its caller unexpectedly. The DAG remains open,
 allowing other root Pipelines to compile into the same shared registry.
 
 After finishing, the caller resolves explicit labels or uses the Pipeline's
-sinks and marks those outputs required:
+sinks and marks those outputs required. The CLI takes explicit labels from
+`--request` when given, otherwise from the job's `.requests`:
 
 ```python
 build_workflow(P, config)

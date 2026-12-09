@@ -266,6 +266,13 @@ def test_string_grid_values_are_named_by_what_tells_them_apart():
     ]
 
 
+def test_metadata_key_grids_set_the_metadata_key_itself():
+    """A grid over ``.pipeline`` varies ``.pipeline``, not ``[""]["pipeline"]``."""
+    doc = parse('".pipeline__grid" = ["one.py:f", "two.py:f"]\n')
+    configs = [config for _, config in iter_configs(doc, base_stem="job")]
+    assert configs == [{".pipeline": "one.py:f"}, {".pipeline": "two.py:f"}]
+
+
 def test_labelled_table_grid_names_nested_string_values_symmetrically():
     """A grid nested in a labelled table names its first value like the rest."""
     doc = parse(

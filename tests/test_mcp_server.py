@@ -78,6 +78,23 @@ def test_outputs_lists_requested_result_path(job_toml, roots):
     assert requested["result_path"].endswith("b/b.txt")
 
 
+def test_outputs_accepts_pipeline_and_requests_overrides(tmp_path, factory_file, roots):
+    """outputs() passes pipeline and requests through like --pipeline/--request."""
+    nodes_dir, results_dir = roots
+    job = tmp_path / "bare.toml"
+    job.write_text('v = "hello"\n')
+    payload = mcp_server.outputs(
+        [str(job)],
+        nodes_dir=nodes_dir,
+        results_dir=results_dir,
+        pipeline=f"{factory_file}:factory",
+        requests=["a"],
+    )
+    [job_payload] = payload["jobs"]
+    [requested] = job_payload["requested"]
+    assert requested["rule"] == "make_a"
+
+
 def test_doctor_reports_ok_for_valid_job(job_toml, roots):
     """A runnable job TOML must produce doctor(ok=True) with no error-severity issues."""
     nodes_dir, results_dir = roots

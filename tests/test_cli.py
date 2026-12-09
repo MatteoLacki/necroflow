@@ -491,6 +491,82 @@ def test_main_invalidate_child_reruns_only_child(tmp_path, factory_file):
     assert b_path.stat().st_mtime > b_mtime
 
 
+def _built_files(outdir: Path, filename: str) -> list[Path]:
+    return [p for p in outdir.rglob(filename) if not p.is_symlink()]
+
+
+def test_cli_request_takes_precedence_over_job_requests(tmp_path, factory_file):
+    job = tmp_path / "job.toml"
+    job.write_text(
+        f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n".requests" = ["b"]\n'
+    )
+    outdir = tmp_path / "out"
+
+    main(
+        ["--nodes-dir", str(outdir), "--results-dir", str(outdir)]
+        + ["--request", "a", str(job)]
+    )
+
+    assert _built_files(outdir, "a.txt")
+    assert not _built_files(outdir, "b.txt")
+
+
+def test_cli_pipeline_takes_precedence_over_job_pipeline(tmp_path, factory_file):
+    job = tmp_path / "job.toml"
+    job.write_text('".pipeline" = "missing.py:factory"\nv = "hello"\n')
+    outdir = tmp_path / "out"
+
+    main(
+        ["--nodes-dir", str(outdir), "--results-dir", str(outdir)]
+        + ["--pipeline", f"{factory_file}:factory", str(job)]
+    )
+
+    assert _built_files(outdir, "b.txt")
+
+
+def test_cli_pipeline_lets_a_job_omit_its_pipeline(tmp_path, factory_file):
+    job = tmp_path / "job.toml"
+    job.write_text('v = "hello"\n')
+    outdir = tmp_path / "out"
+
+    main(
+        ["--nodes-dir", str(outdir), "--results-dir", str(outdir)]
+        + ["--pipeline", f"{factory_file}:factory", "--request", "a", str(job)]
+    )
+
+    assert _built_files(outdir, "a.txt")
+    assert not _built_files(outdir, "b.txt")
+
+
+@pytest.mark.parametrize(
+    ("grid", "flag", "value"),
+    [
+        ('".requests__grid" = [["a"], ["b"]]', "--request", "a"),
+        (
+            '".pipeline__grid" = ["one.py:factory", "two.py:factory"]',
+            "--pipeline",
+            None,
+        ),
+    ],
+)
+def test_cli_override_rejects_a_grid_over_the_overridden_key(
+    tmp_path, factory_file, grid, flag, value
+):
+    job = tmp_path / "job.toml"
+    pipeline = (
+        "" if flag == "--pipeline" else f'".pipeline" = "{factory_file}:factory"\n'
+    )
+    job.write_text(f'{pipeline}v = "hello"\n{grid}\n')
+    outdir = tmp_path / "out"
+    value = value or f"{factory_file}:factory"
+
+    with pytest.raises(SystemExit, match=f"grids over .* which {flag}"):
+        main(
+            ["--nodes-dir", str(outdir), "--results-dir", str(outdir)]
+            + [flag, value, str(job)]
+        )
+
+
 def test_main_invalidate_inactive_label_does_not_request_it(tmp_path, factory_file):
     job = tmp_path / "job.toml"
     job.write_text(

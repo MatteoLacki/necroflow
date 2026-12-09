@@ -171,10 +171,12 @@ A compact map of what necroflow does today.
 ## Job TOML
 
 - `.pipeline` workflow reference
+  - `--pipeline PATH.py:FUNCTION` takes precedence for every job given
 - CLI-supplied Pipeline via `build_workflow(P, config) -> None`
 - `.requests` target selection; defaults to all labelled sinks
+  - repeatable `--request LABEL` takes precedence for every job given
 - metadata-stripped config passed to workflow
-- `__grid` expansion
+- `__grid` expansion, including metadata keys such as `.pipeline__grid`
 - multiple job files
 - short deterministic combo labels; `--long-names` includes full parameter paths
 - duplicate job and expanded result-label rejection
