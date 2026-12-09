@@ -103,7 +103,11 @@ ref = "hg38"
 gene_model = "gencode_v44"
 ```
 
-A grid simply defines a product of possible outcomes.
+A grid simply defines a product of possible outcomes. To run a job once per row
+of a sample sheet, pass `--configtable samples.tsv`; its columns are dotted job
+keys such as `sample.fastq`. Without editing the job, `--patch PATCH.toml`,
+`--config KEY=VALUE` (as in Snakemake), `--request LABEL` and
+`--pipeline PATH.py:FUNCTION` override parts of it.
 
 The same pipeline can also be assembled and executed from Python directly; see [Rules and typed outputs](docs/rules.md) and [Executor, classification, scheduling, and cleanup](docs/executor.md). See [Command-line interface](docs/cli.md) and [Job TOML and parameter grids](docs/job-toml.md) for the full CLI format.
 
