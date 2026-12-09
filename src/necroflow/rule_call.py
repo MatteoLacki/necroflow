@@ -32,6 +32,9 @@ if TYPE_CHECKING:
 # Stands in for the node-store root in a recorded recipe's template.
 NODES_TOKEN = "<nodes>"
 
+# What `subprocess` runs a `shell=True` command with when no shellpath is given.
+SUBPROCESS_DEFAULT_SHELL = "/bin/sh"
+
 
 def ancestor_call_keys(calls: Iterable[RuleCall]) -> set[Path]:
     """Return the keys of `calls` and of every call they transitively consume."""
@@ -441,7 +444,8 @@ class RuleCall:
         """Return what this call runs, as compared with the recipe in `.rip`.
 
         The unfilled template (or a built-in's recipe identity), the parameter
-        names in declaration order, the shell path, and the container policy.
+        names in declaration order, the shell path (the resolved `/bin/sh`
+        when none is given), and the container policy.
         Parameter names catch a reordered signature, which would otherwise keep
         the same template while swapping what each placeholder receives.
         Absolute paths under the node store, baked in by e.g. an f-string
@@ -467,8 +471,9 @@ class RuleCall:
             record["template"] = self.command
         if self.rule.recipe_identity is not None:
             record["builtin"] = self.rule.recipe_identity
-        if self.shellpath is not None:
-            record["shellpath"] = self.shellpath
+        record["shellpath"] = self.shellpath or os.path.realpath(
+            SUBPROCESS_DEFAULT_SHELL
+        )
         if self.rule.container_capable:
             record["container_policy"] = CONTAINER_POLICY
         return tomllib.loads(tomlkit.dumps(record))

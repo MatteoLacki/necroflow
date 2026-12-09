@@ -282,7 +282,7 @@ def test_explicit_shellpath_changes_the_recipe_not_the_folder(tmp_path):
 
     assert with_shell.out.relative_path == default.out.relative_path
     assert with_shell.out.rule_call.recipe()["shellpath"] == str(Path(shell).resolve())
-    assert "shellpath" not in default.out.rule_call.recipe()
+    assert default.out.rule_call.recipe()["shellpath"] == str(Path("/bin/sh").resolve())
     assert with_shell.out.rule_call.shellpath == str(Path(shell).resolve())
     assert default.out.rule_call.shellpath is None
 
