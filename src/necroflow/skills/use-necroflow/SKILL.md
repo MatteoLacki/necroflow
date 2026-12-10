@@ -114,6 +114,8 @@ Prefer connected Necroflow MCP tools for structured inspection; otherwise use
 the CLI commands above. MCP is optional: `pip install 'necroflow[mcp]'`, then
 configure your MCP client to launch `necroflow-mcp` over stdio. Its tools are
 `graph`, `outputs`, `explain`, `doctor`, and `provenance`; execute via the CLI.
+The job tools take the overrides as `pipeline`, `requests`, `patches`, `config`
+and `configtable` arguments.
 
 | Need | Command |
 |---|---|

@@ -2,6 +2,18 @@
 
 For a compact map of the current software surface, start with `docs/features.md`.
 
+## Skills and MCP server
+
+- Usage skill (writing, running and inspecting pipelines, including job
+  overrides): `src/necroflow/skills/use-necroflow/SKILL.md`; installed users get
+  it from `necroflow guide`; `.claude/skills/use-necroflow/SKILL.md` symlinks it.
+- Packaged skills: `src/necroflow/skills/compact-cols/SKILL.md` (Node declaration
+  layout), `src/necroflow/skills/migrate-main-pipeline/SKILL.md` (legacy pipelines).
+- Repo skills: `.claude/skills/add-a-rule/`, `.claude/skills/necroflow-style/`,
+  `.claude/skills/debug-stale-classification/`, `.claude/skills/write-a-scheduler/`.
+- MCP server: `src/necroflow/mcp_server.py`, console script `necroflow-mcp`
+  (`mcp` extra); see "MCP server" below.
+
 ## Glossary
 
 Use these terms consistently in docs, code comments, and discussion.
@@ -213,6 +225,24 @@ The CLI accepts repeatable `--validation PATH.py:FUNCTION` flags. Each validator
 
 `necroflow.config.iter_job_configs()` is intentionally validation-free: it yields expanded, metadata-stripped `JobConfig` objects. Python-only callers that want validation should call their validator explicitly inside the `for job in iter_job_configs(...)` loop. Cerberus is an optional extra via `necroflow[validation]`; core necroflow does not import it unless user validator code does.
 
+## Job overrides
+
+Current: a job can be changed without editing its TOML. Precedence, lowest
+first: job TOML, `--patch PATCH.toml` files in order, one `--configtable` row,
+`--config KEY=VALUE` settings in order, then `--pipeline PATH.py:FUNCTION` and
+repeatable `--request LABEL` (which replace `.pipeline` and `.requests`). All
+merging happens in `config.iter_job_configs` before `__grid` expansion, so a
+patched, tabled or set `x` replaces the job's `x__grid` and vice versa. Patch
+paths are taken as given: the user supplies paths, necroflow resolves nothing
+inside patch files (decided on purpose). `--config` and table cells parse as TOML
+values, else strings; tables are rejected there and belong in a patch (keeps
+grid labels readable). `--configtable` (CSV/TSV) columns must name existing job
+keys, plain or gridded, so typos fail; metadata keys may be added; empty cells,
+ragged rows and repeated columns fail; an optional `id` column names rows,
+otherwise `row+N`. A job whose grid or table varies `.pipeline`/`.requests` is
+rejected when the matching CLI flag is given. Docs: `docs/job-toml.md`
+("Patches and `--config`", "Config tables"), `docs/cli.md`.
+
 ## Execution reports
 
 `run()` returns `dict[str, RuleCallExecution]` keyed by each RuleCall stable POSIX relative path. Each event nests every declared output Node key/path and owns call-level duration, result size, state, and cache status. `DAG.run()` stores the same normally returned dict as `dag.last_execution_report`. `.rip/run.toml` and CLI `execution.toml` use the same call unit, so co-output time is never double-counted. Cached calls have no new duration. Call timestamps are taken in the worker thread, so durations exclude coordinator hashing. CLI `execution.toml` reports `cumulative_duration_seconds` (summed), `command_wall_seconds` (overlap counted once), and an `[invocation]` table with `wall_seconds` and `hash_seconds`. Keep-going failures raise `ExecutionFailed` carrying the call-keyed report. Without keep-going, the first failure stops new submissions, calls already running finish and are recorded, and the failure is re-raised. Calls below a failure are `BLOCKED`: never submitted, no report event.
@@ -296,6 +326,10 @@ cap, shellpath, ...) stay the single source of truth instead of being duplicated
 here. `SystemExit` from the CLI layer is caught and re-raised as `RuntimeError` —
 letting it propagate would look like an unhandled `BaseException` to the MCP
 runtime and could take the whole server process down over one bad job path.
+
+`graph`, `outputs`, `explain` and `doctor` accept the job overrides as
+arguments (`pipeline`, `requests`, `patches`, `config`, `configtable`), plus
+`resources`; `_root_args` turns them into the matching CLI flags.
 
 `run` is deliberately not exposed: it executes, and an
 MCP tool-call approval shows structured args, not the shell command that's about

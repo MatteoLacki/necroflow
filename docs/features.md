@@ -218,6 +218,7 @@ A compact map of what necroflow does today.
 - console script: `necroflow-mcp`
 - `--transport` stdio (default) or http (`--host`/`--port`, streamable-http)
 - read-only tools: graph, outputs, explain, doctor, provenance
+  - job tools take `pipeline`, `requests`, `patches`, `config`, `configtable` overrides
 - run deliberately excluded — execution stays on the CLI
 
 ## Examples and docs

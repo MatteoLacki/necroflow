@@ -274,7 +274,8 @@ capacities retain existing scheduler semantics: a request exceeding a capacity m
 run alone, rather than deadlocking or being silently reduced.
 
 `graph`, `outputs`, `explain`, `doctor`, and dry runs accept the same option.
-Corresponding MCP tools accept a `resources` file-path argument. Inspection shows
+Corresponding MCP tools accept a `resources` file-path argument, and likewise
+`pipeline`, `requests`, `patches`, `config` and `configtable` for the job overrides. Inspection shows
 effective requests; `provenance` shows resources recorded when the output was
 executed, which may differ after a cache hit under a new resource policy.
 Python users pass a mapping to `DAG(..., resources=...)`; `run()` validates that all

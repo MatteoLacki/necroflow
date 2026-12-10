@@ -58,11 +58,11 @@ testing conventions, and human review markers live in `docs/agent-internals.md`.
 | Construction, identity, labels, requests | `docs/rule-call-lifecycle.md` |
 | Execution, resources, failure handling | `docs/executor.md` |
 | CLI: guide, init, run, graph, outputs, provenance, doctor, explain; cleaning the node store | `docs/cli.md` |
-| Job TOML/grids and validation | `docs/job-toml.md`, `docs/config-validation.md` |
+| Job TOML/grids, overrides (`--patch`, `--config`, `--configtable`, `--request`, `--pipeline`), validation | `docs/job-toml.md`, `docs/config-validation.md` |
 | Generated config files | `docs/generated-config-files.md` |
 | Feature map and recent notes | `docs/features.md`, `AI.md` (read as needed) |
 | Setup, tests, releases | `docs/development.md`, `docs/release.md` |
-| MCP tools and transport | `src/necroflow/mcp_server.py` |
+| MCP tools and transport | `src/necroflow/mcp_server.py`, `AI.md` ("MCP server") |
 
 Skills under `.claude/skills/` are available to Claude Code; other agents read
 those markdown files directly. The usage skill links to the packaged original.
