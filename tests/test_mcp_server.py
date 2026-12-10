@@ -75,7 +75,7 @@ def test_outputs_lists_requested_result_path(job_toml, roots):
     [job] = payload["jobs"]
     [requested] = job["requested"]
     assert requested["rule"] == "make_b"
-    assert requested["result_path"].endswith("b/b.txt")
+    assert requested["result_path"].endswith("/<datetime>/b/b.txt")
 
 
 def test_outputs_accepts_pipeline_and_requests_overrides(tmp_path, factory_file, roots):

@@ -113,7 +113,7 @@ A compact map of what necroflow does today.
 - job logs
 - execution reports
   - `.rip/run.toml` RuleCall-local runtime stats
-  - `results/<job>/latest/execution.toml` per-run summaries
+  - `results/<job>/<datetime>/execution.toml` per-run summaries
   - custom per-job summary callbacks via `--reporter path.py:function`
   - duration and output-size accounting
 - output/provenance graph writing
@@ -201,7 +201,8 @@ A compact map of what necroflow does today.
 
 - real node outputs under node store
 - per-job requested-output copies (reflink/clone when available)
-- timestamped result snapshots, `latest` symlink, unchanged runs publish nothing
+- result snapshots named by UTC creation time, unchanged runs publish nothing
+  - `outputs` shows `<datetime>` in place of the snapshot folder
 - `manifest.toml` with paths, origin node keys, and content hashes
 - `execution.toml` for requested rule calls, outputs, summed and wall runtime, and hashing time
 - `dependencies.toml` with consumed parent hashes

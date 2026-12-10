@@ -60,16 +60,19 @@ necroflow graph --json job.toml
 necroflow outputs --json job.toml
 necroflow explain --json job.toml
 necroflow run -c 2 job.toml
-cat results/job/latest/uppercase/uppercase.txt
+cat results/job/*/uppercase/uppercase.txt
 necroflow run -c 2 job.toml
 ```
 
 Expected text: `HELLO NECROFLOW`. The second run reuses both cached rule calls.
-`results/job/latest/execution.toml` records `cached = true` for each call on that run.
+`results/job/<datetime>/execution.toml` records `cached = true` for each call on that run.
 `nodes/` holds canonical cached artifacts; `results/job/` holds one snapshot
-folder per run whose outputs changed (named by UTC time, `latest` links the
-newest), each with output copies, `manifest.toml` (origins/content hashes), and
-`execution.toml`. An unchanged rerun adds no snapshot.
+folder per run whose outputs changed, named by its UTC creation time
+(`2026-12-10T13-27-12Z`, so `ls` lists them oldest first), each with output
+copies, `manifest.toml` (origins/content hashes), and `execution.toml`. An
+unchanged rerun adds no snapshot; its `execution.toml` replaces the newest one's.
+`necroflow outputs` shows result paths with a literal `<datetime>` in place of
+the snapshot folder, which only exists after a run.
 Set `--nodes-dir` and `--results-dir` explicitly when choosing other roots.
 
 For a larger starting example, use `necroflow init my-workflow`, then read the

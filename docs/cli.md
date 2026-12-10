@@ -143,7 +143,7 @@ necroflow run --reporter examples/terminal_reporter.py:report job.toml
 The [terminal example](../examples/terminal_reporter.py) prints a table of rule
 states, durations, and output sizes. A reporter receives `(job_label, summary)`:
 the expanded job label and a plain Python dict with the same fields as that
-job's `results/<job_label>/latest/execution.toml`. It runs once per job after result
+job's `results/<job_label>/<datetime>/execution.toml`. It runs once per job after result
 copies, `manifest.toml`, and `execution.toml` are written. Cached calls appear
 in `summary["rules"]`; they have no command duration. No reporter runs for
 `--dry-run`. A callback error propagates and fails the CLI run.
@@ -207,8 +207,7 @@ rm -rf nodes/old_rule/   # results of a rule you renamed, moved, or removed
   consumers stay cached when the rebuilt bytes match what they consumed.
 - `results/` holds copies, so deleting nodes never breaks them.
 - Old result snapshots (`results/<job>/<UTC time>/`) are never removed
-  automatically; `rm -r` the ones you no longer need, but not the one `latest`
-  points to.
+  automatically; `rm -r` the ones you no longer need.
 
 To drop only the intermediate results, no `rm` is needed: run the pipeline again
 with `--autoclean`. It works even when everything is already cached, so you can

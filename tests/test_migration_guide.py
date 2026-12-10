@@ -1,5 +1,6 @@
 """The migration guide's current examples must run against the installed API."""
 
+from necroflow.cli import _newest_snapshot
 import json
 import os
 from pathlib import Path
@@ -59,7 +60,9 @@ def test_migration_examples_execute_and_cache(tmp_path):
                 assert not list((tmp_path / "nodes").rglob("result.txt"))
         elif command.startswith("necroflow run"):
             summary = tomllib.loads(
-                (tmp_path / "results/job/latest/execution.toml").read_text()
+                (
+                    _newest_snapshot(tmp_path / "results/job") / "execution.toml"
+                ).read_text()
             )
             assert {rule["name"] for rule in summary["rules"]} == {
                 "symlink_Source",
@@ -71,7 +74,7 @@ def test_migration_examples_execute_and_cache(tmp_path):
             assert result.stdout == "migration example\n"
     assert runs == 2
     manifest = tomllib.loads(
-        (tmp_path / "results/job/latest/manifest.toml").read_text()
+        (_newest_snapshot(tmp_path / "results/job") / "manifest.toml").read_text()
     )
     assert set(manifest["outputs"]) == {"result"}
     assert manifest["outputs"]["result"]["path"] == "result/result.txt"

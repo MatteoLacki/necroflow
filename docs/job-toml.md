@@ -37,7 +37,7 @@ line take precedence over `.pipeline` and `.requests` for every job given; see
 
 `.requests` must be an array of strings. Each string is an exact Pipeline label;
 labels may be canonical relative POSIX paths such as `dataset/qc`. The visible
-result is then nested at `results/<job>/latest/dataset/qc/<filename>`.
+result is then nested at `results/<job>/<datetime>/dataset/qc/<filename>`.
 
 Job names must be unique within one CLI invocation. Two files such as
 `sample_a/job.toml` and `sample_b/job.toml` both produce the name `job` and are

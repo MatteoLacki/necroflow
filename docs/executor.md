@@ -201,7 +201,7 @@ cleaned again after the consumers settle.
 
 ## CLI results
 
-CLI result paths remain Node-level selections. After successful execution, only requested Nodes are copied from canonical workdirs into a new snapshot `results/<job>/<UTC time>/` (skipped when nothing changed; `latest` links the newest). `manifest.toml` records visible path, canonical Node origin, and content hash.
+CLI result paths remain Node-level selections. After successful execution, only requested Nodes are copied from canonical workdirs into a new snapshot `results/<job>/<UTC time>/` (skipped when nothing changed). `manifest.toml` records visible path, canonical Node origin, and content hash.
 
 `execution.toml` uses RuleCall report entries, so duration is never attached to an individual Node and co-output runtime is never double-counted.
 The CLI `--reporter path.py:function` callback receives each job label and this

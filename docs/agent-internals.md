@@ -93,8 +93,9 @@ These have been true since the June refactors and are load-bearing design decisi
   without preserving source ACLs, ownership, or extended attributes.
   `manifest.toml` records each visible path, canonical origin node key, and content hash.
   Each publication is a new snapshot folder `results/<job>/<UTC time>/`, built hidden and
-  renamed into place, with the `latest` symlink switched atomically; a run whose manifest
-  matches `latest`'s publishes nothing and only rewrites `latest/execution.toml`.
+  renamed into place. The newest snapshot is found by parsing folder names
+  (`cli._newest_snapshot`; no `latest` symlink); a run whose manifest matches the newest
+  snapshot's publishes nothing and only rewrites that snapshot's `execution.toml`.
 - **Filename-less Node subclasses are input-only.** A `Node` with `filename = None` may be
   used as a fixed, union, or variadic input contract, but every Command output must resolve to an
   explicit filename. Command declaration rejects filename-less outputs; output names are not fallbacks.

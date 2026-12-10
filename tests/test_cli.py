@@ -2,6 +2,7 @@
 
 from necroflow.rules import Constraints, Inputs, Outputs, Command
 
+from necroflow.cli import _newest_snapshot
 import logging
 import json
 import os
@@ -81,7 +82,7 @@ def test_copy_path_uses_requested_label_and_filename(tmp_path):
 
     _materialize_results(outdir, combos)
 
-    result = outdir / "run1" / "latest" / "log" / "run.log"
+    result = _newest_snapshot(outdir / "run1") / "log" / "run.log"
     assert result.is_file()
     assert not result.is_symlink()
     assert result.read_bytes() == P.log.path.read_bytes()
@@ -96,7 +97,7 @@ def test_materialization_preserves_intentional_symlink_outputs(tmp_path):
 
     _materialize_results(outdir, [("run1", pipeline, _resolve_request(pipeline, None))])
 
-    result = outdir / "run1" / "latest" / "log" / "run.log"
+    result = _newest_snapshot(outdir / "run1") / "log" / "run.log"
     assert result.is_symlink()
     assert result.resolve() == target
 
@@ -145,10 +146,10 @@ def test_results_can_use_separate_nodes_and_results_dirs(tmp_path):
 
     _materialize_results(results_dir, [("run1", P, _resolve_request(P, None))])
 
-    result = results_dir / "run1" / "latest" / "log" / "run.log"
+    result = _newest_snapshot(results_dir / "run1") / "log" / "run.log"
     assert result.is_file() and not result.is_symlink()
     assert result.read_bytes() == P.log.path.read_bytes()
-    content = (results_dir / "run1" / "latest" / "manifest.toml").read_text()
+    content = (_newest_snapshot(results_dir / "run1") / "manifest.toml").read_text()
     doc = tomlkit.parse(content)
     assert doc["outputs"]["log"]["path"] == "log/run.log"
     assert doc["outputs"]["log"]["origin_node_key"] == P.log.relative_path.as_posix()
@@ -192,7 +193,7 @@ def test_materialization_removes_results_published_before_snapshots(tmp_path):
     assert not (combo_dir / "manifest.toml").exists()
     assert not (combo_dir / "execution.toml").exists()
     assert unmanaged.read_text() == "mine"
-    assert (combo_dir / "latest" / "log" / "run.log").is_file()
+    assert (_newest_snapshot(combo_dir) / "log" / "run.log").is_file()
 
 
 # ── manifest ─────────────────────────────────────────────────────────────────
@@ -202,7 +203,7 @@ def test_manifest_created(tmp_path):
     P, outdir = _make_pipeline_with_outputs(tmp_path)
     combos = [("run1", P, _resolve_request(P, None))]
     _materialize_results(outdir, combos)
-    assert (outdir / "run1" / "latest" / "manifest.toml").exists()
+    assert (_newest_snapshot(outdir / "run1") / "manifest.toml").exists()
 
 
 def test_manifest_keys_are_requested_labels(tmp_path):
@@ -210,7 +211,7 @@ def test_manifest_keys_are_requested_labels(tmp_path):
     sinks = _resolve_request(P, None)
     combos = [("run1", P, sinks)]
     _materialize_results(outdir, combos)
-    content = (outdir / "run1" / "latest" / "manifest.toml").read_text()
+    content = (_newest_snapshot(outdir / "run1") / "manifest.toml").read_text()
     doc = tomlkit.parse(content)
     keys = set(doc["outputs"].keys())
     # The sink has the local label "log" (the last assignment in this Pipeline).
@@ -229,11 +230,13 @@ def test_aliases_of_one_sink_create_distinct_requested_results(tmp_path):
     _materialize_results(tmp_path, [("run1", P, request)])
 
     assert P.primary is P.alias
-    assert (tmp_path / "run1" / "latest" / "primary" / "out.txt").is_file()
-    assert not (tmp_path / "run1" / "latest" / "primary" / "out.txt").is_symlink()
-    assert (tmp_path / "run1" / "latest" / "alias" / "out.txt").is_file()
+    assert (_newest_snapshot(tmp_path / "run1") / "primary" / "out.txt").is_file()
+    assert not (
+        _newest_snapshot(tmp_path / "run1") / "primary" / "out.txt"
+    ).is_symlink()
+    assert (_newest_snapshot(tmp_path / "run1") / "alias" / "out.txt").is_file()
     manifest = tomlkit.parse(
-        (tmp_path / "run1" / "latest" / "manifest.toml").read_text()
+        (_newest_snapshot(tmp_path / "run1") / "manifest.toml").read_text()
     )
     assert set(manifest["outputs"]) == {"primary", "alias"}
 
@@ -248,7 +251,7 @@ def test_non_identifier_label_is_quoted_in_manifest(tmp_path):
     _materialize_results(tmp_path, [("run1", P, _resolve_request(P, None))])
 
     manifest = tomlkit.parse(
-        (tmp_path / "run1" / "latest" / "manifest.toml").read_text()
+        (_newest_snapshot(tmp_path / "run1") / "manifest.toml").read_text()
     )
     assert manifest["outputs"]["primary result"]["path"] == "primary result/out.txt"
 
@@ -258,7 +261,7 @@ def test_manifest_only_sinks(tmp_path):
     sinks = _resolve_request(P, None)
     combos = [("run1", P, sinks)]
     _materialize_results(outdir, combos)
-    content = (outdir / "run1" / "latest" / "manifest.toml").read_text()
+    content = (_newest_snapshot(outdir / "run1") / "manifest.toml").read_text()
     doc = tomlkit.parse(content)
     keys = set(doc["outputs"].keys())
     # "out" is intermediate (P.out), "log" is the sink (P.log)
@@ -272,7 +275,7 @@ def test_manifest_values_are_visible_result_paths(tmp_path):
 
     _materialize_results(outdir, combos)
 
-    content = (outdir / "run1" / "latest" / "manifest.toml").read_text()
+    content = (_newest_snapshot(outdir / "run1") / "manifest.toml").read_text()
     doc = tomlkit.parse(content)
     assert doc["outputs"]["log"]["path"] == "log/run.log"
 
@@ -282,21 +285,37 @@ def test_manifest_values_are_visible_result_paths(tmp_path):
 
 def _snapshots(combo_dir: Path) -> list[str]:
     return sorted(
-        path.name
-        for path in combo_dir.iterdir()
-        if path.name != "latest" and not path.name.startswith(".")
+        path.name for path in combo_dir.iterdir() if not path.name.startswith(".")
     )
 
 
-def test_snapshot_is_named_by_utc_time_and_linked_as_latest(tmp_path):
+def test_snapshot_is_named_by_utc_creation_time(tmp_path):
     P, outdir = _make_pipeline_with_outputs(tmp_path)
 
     _materialize_results(outdir, [("run1", P, _resolve_request(P, None))])
 
-    latest = outdir / "run1" / "latest"
-    assert latest.is_symlink()
-    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ", str(latest.readlink()))
-    assert _snapshots(outdir / "run1") == [str(latest.readlink())]
+    snapshot = _newest_snapshot(outdir / "run1")
+    assert not snapshot.is_symlink()
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ", snapshot.name)
+    assert _snapshots(outdir / "run1") == [snapshot.name]
+
+
+def test_newest_snapshot_orders_by_time_then_suffix_and_skips_other_names(
+    tmp_path,
+):
+    for name in [
+        "2026-01-02T00-00-00Z",
+        "2026-01-02T00-00-00Z-2",
+        "2026-01-02T00-00-00Z-10",
+        "2026-01-01T23-59-59Z-99",
+        "latest",
+        "2026-01-02T00-00-00Z-x",
+        "9999-99-99T00-00-00Z",
+    ]:
+        (tmp_path / name).mkdir()
+
+    assert _newest_snapshot(tmp_path).name == "2026-01-02T00-00-00Z-10"
+    assert _newest_snapshot(tmp_path / "missing") is None
 
 
 def test_changed_output_publishes_a_new_snapshot_and_keeps_the_old(tmp_path):
@@ -304,14 +323,14 @@ def test_changed_output_publishes_a_new_snapshot_and_keeps_the_old(tmp_path):
     combos = [("run1", P, _resolve_request(P, None))]
     combo_dir = outdir / "run1"
     _materialize_results(outdir, combos)
-    first = (combo_dir / "latest").readlink()
+    first = _newest_snapshot(combo_dir).name
     P.log.path.write_text("changed")
 
     _materialize_results(outdir, combos)
 
-    second = (combo_dir / "latest").readlink()
+    second = _newest_snapshot(combo_dir).name
     assert second != first
-    assert _snapshots(combo_dir) == sorted([str(first), str(second)])
+    assert _snapshots(combo_dir) == sorted([first, second])
     assert (combo_dir / first / "log" / "run.log").read_text() == "log"
     assert (combo_dir / second / "log" / "run.log").read_text() == "changed"
 
@@ -773,8 +792,8 @@ def test_cli_configtable_runs_one_job_per_row(tmp_path, factory_file):
         + ["--configtable", str(table), str(job)]
     )
 
-    assert (outdir / "job__first" / "latest" / "b" / "b.txt").exists()
-    assert (outdir / "job__second" / "latest" / "b" / "b.txt").exists()
+    assert (_newest_snapshot(outdir / "job__first") / "b" / "b.txt").exists()
+    assert (_newest_snapshot(outdir / "job__second") / "b" / "b.txt").exists()
 
 
 def test_missing_patch_file_is_reported(tmp_path, job_toml):
@@ -1297,9 +1316,9 @@ def test_main_runs_pipeline_with_default_nodes_and_results_dirs(
 
     assert any((tmp_path / "nodes").rglob("a.txt"))
     assert any((tmp_path / "nodes").rglob("b.txt"))
-    assert (tmp_path / "results" / "job" / "latest" / "manifest.toml").exists()
-    assert not any((tmp_path / "results" / "job" / "latest").rglob("a.txt"))
-    result = tmp_path / "results" / "job" / "latest" / "b" / "b.txt"
+    assert (_newest_snapshot(tmp_path / "results" / "job") / "manifest.toml").exists()
+    assert not any((_newest_snapshot(tmp_path / "results" / "job")).rglob("a.txt"))
+    result = _newest_snapshot(tmp_path / "results" / "job") / "b" / "b.txt"
     assert result.is_file() and not result.is_symlink()
 
 
@@ -1370,8 +1389,8 @@ def test_main_runs_pipeline_with_split_nodes_and_results_dirs(tmp_path, factory_
 
     assert _real_output(nodes_dir, "a.txt").exists()
     real_b = _real_output(nodes_dir, "b.txt")
-    assert not list((results_dir / "job" / "latest").rglob("a.txt"))
-    result = results_dir / "job" / "latest" / "b" / "b.txt"
+    assert not list((_newest_snapshot(results_dir / "job")).rglob("a.txt"))
+    result = _newest_snapshot(results_dir / "job") / "b" / "b.txt"
     assert result.is_file() and not result.is_symlink()
     assert result.read_bytes() == real_b.read_bytes()
 
@@ -1410,7 +1429,7 @@ def test_main_nodes_and_results_may_share_a_root(tmp_path, factory_file):
     main(["--nodes-dir", str(outdir), "--results-dir", str(outdir), str(job)])
 
     assert any(outdir.rglob("a.txt"))
-    assert (outdir / "job" / "latest" / "manifest.toml").exists()
+    assert (_newest_snapshot(outdir / "job") / "manifest.toml").exists()
 
 
 def test_main_request_limits_execution(tmp_path, factory_file):
@@ -1462,11 +1481,11 @@ def test_main_path_request_creates_nested_result_and_manifest(
         ]
     )
 
-    result = results_dir / "job" / "latest" / "dataset" / "config" / "b.txt"
+    result = _newest_snapshot(results_dir / "job") / "dataset" / "config" / "b.txt"
     assert result.is_file() and not result.is_symlink()
     assert result.read_bytes() == _real_output(nodes_dir, "b.txt").read_bytes()
     manifest = tomlkit.parse(
-        (results_dir / "job" / "latest" / "manifest.toml").read_text()
+        (_newest_snapshot(results_dir / "job") / "manifest.toml").read_text()
     )
     assert manifest["outputs"]["dataset/config"]["path"] == "dataset/config/b.txt"
 
@@ -1728,7 +1747,7 @@ def test_narrow_request_combo_excludes_prior_outputs(tmp_path, factory_file):
     )
     main(["--nodes-dir", str(outdir), "--results-dir", str(outdir), str(job_narrow)])
 
-    combo_dir = outdir / "job_narrow" / "latest"
+    combo_dir = _newest_snapshot(outdir / "job_narrow")
     assert any(combo_dir.rglob("a.txt"))  # requested output symlinked
     assert not any(combo_dir.rglob("b.txt"))  # unrequested output excluded
 
@@ -1810,7 +1829,7 @@ def test_canonical_template_runs(tmp_path, monkeypatch):
         ]
     )
 
-    manifest = dest / "results" / "job" / "latest" / "manifest.toml"
+    manifest = _newest_snapshot(dest / "results" / "job") / "manifest.toml"
     assert manifest.exists()
     assert "summary" in manifest.read_text()
 
@@ -1856,7 +1875,7 @@ def test_outputs_subcommand_lists_requested_paths_without_execution(
     captured = capsys.readouterr().out
     assert "[job]" in captured
     assert "b\tnode=" in captured
-    assert "result=" in captured
+    assert f"result={tmp_path / 'results' / 'job' / '<datetime>'}" in captured
     assert not list((tmp_path / "nodes").rglob("a.txt"))
 
 
@@ -1990,7 +2009,7 @@ def test_main_writes_execution_summary_for_requested_ancestors(tmp_path, factory
 
     main(["--nodes-dir", str(nodes_dir), "--results-dir", str(results_dir), str(job)])
 
-    summary = results_dir / "job" / "latest" / "execution.toml"
+    summary = _newest_snapshot(results_dir / "job") / "execution.toml"
     assert summary.exists()
     doc = tomlkit.parse(summary.read_text())
     rules = {rule["name"]: rule for rule in doc["rules"]}
@@ -2024,8 +2043,8 @@ def test_main_reporter_receives_written_summary_for_each_job(tmp_path, factory_f
         f"RESULTS = Path({str(results_dir)!r})\n"
         f"RECORDED = Path({str(recorded)!r})\n"
         "def report(label, summary):\n"
-        "    assert (RESULTS / label / 'latest' / 'execution.toml').exists()\n"
-        "    assert (RESULTS / label / 'latest' / 'manifest.toml').exists()\n"
+        "    assert list((RESULTS / label).glob('*/execution.toml'))\n"
+        "    assert list((RESULTS / label).glob('*/manifest.toml'))\n"
         "    assert isinstance(summary, dict)\n"
         "    with RECORDED.open('a') as out:\n"
         "        out.write(json.dumps({'label': label, 'summary': summary}) + '\\n')\n"
@@ -2045,7 +2064,9 @@ def test_main_reporter_receives_written_summary_for_each_job(tmp_path, factory_f
     assert [entry["label"] for entry in entries] == ["first", "second"]
     for entry in entries:
         persisted = tomlkit.parse(
-            (results_dir / entry["label"] / "latest" / "execution.toml").read_text()
+            (
+                _newest_snapshot(results_dir / entry["label"]) / "execution.toml"
+            ).read_text()
         ).unwrap()
         assert entry["summary"] == persisted
         assert {rule["name"] for rule in entry["summary"]["rules"]} == {
@@ -2131,7 +2152,9 @@ def factory(P, cfg):
         ]
     )
 
-    doc = tomlkit.parse((results_dir / "job" / "latest" / "execution.toml").read_text())
+    doc = tomlkit.parse(
+        (_newest_snapshot(results_dir / "job") / "execution.toml").read_text()
+    )
     assert len(doc["rules"]) == 1
     rule = doc["rules"][0]
     assert rule["name"] == "make_pair"
@@ -2182,7 +2205,9 @@ def factory(P, cfg):
         ]
     )
 
-    doc = tomlkit.parse((results_dir / "job" / "latest" / "execution.toml").read_text())
+    doc = tomlkit.parse(
+        (_newest_snapshot(results_dir / "job") / "execution.toml").read_text()
+    )
     durations = [rule["duration_seconds"] for rule in doc["rules"]]
     assert doc["cumulative_duration_seconds"] == pytest.approx(sum(durations))
     assert doc["cumulative_duration_seconds"] >= 2
@@ -2227,7 +2252,9 @@ def test_main_execution_summary_reports_hash_time_apart_from_commands(
         ]
     )
 
-    doc = tomlkit.parse((results_dir / "job" / "latest" / "execution.toml").read_text())
+    doc = tomlkit.parse(
+        (_newest_snapshot(results_dir / "job") / "execution.toml").read_text()
+    )
     hashes = len(hash_log.read_text().splitlines())
     hash_seconds = doc["invocation"]["hash_seconds"]
     assert hashes >= 3  # make_a and make_b outputs, plus the result manifest
@@ -2255,7 +2282,9 @@ def test_main_execution_summary_survives_autocleaned_intermediate(
         ]
     )
 
-    doc = tomlkit.parse((results_dir / "job" / "latest" / "execution.toml").read_text())
+    doc = tomlkit.parse(
+        (_newest_snapshot(results_dir / "job") / "execution.toml").read_text()
+    )
     rules = {rule["name"]: rule for rule in doc["rules"]}
     assert set(rules) == {"make_a", "make_b"}
     assert not Path(rules["make_a"]["outputs"][0]["path"]).exists()
@@ -2301,15 +2330,19 @@ def factory(P, cfg):
             ]
         )
 
-    doc = tomlkit.parse((results_dir / "job" / "latest" / "execution.toml").read_text())
+    doc = tomlkit.parse(
+        (_newest_snapshot(results_dir / "job") / "execution.toml").read_text()
+    )
     rules = {rule["name"]: rule for rule in doc["rules"]}
     assert rules["fail_a"]["state"] == "failed"
     assert rules["fail_a"]["exit_code"] == 1
     assert rules["make_b"]["state"] == "up_to_date"
     assert rules["make_b"]["cached"] is False
-    assert not (results_dir / "job/latest/a/a.txt").exists()
-    assert (results_dir / "job/latest/b/b.txt").exists()
-    manifest = tomlkit.parse((results_dir / "job/latest/manifest.toml").read_text())
+    assert not (_newest_snapshot(results_dir / "job") / "a/a.txt").exists()
+    assert (_newest_snapshot(results_dir / "job") / "b/b.txt").exists()
+    manifest = tomlkit.parse(
+        (_newest_snapshot(results_dir / "job") / "manifest.toml").read_text()
+    )
     assert set(manifest["outputs"]) == {"b"}
 
 
@@ -2355,7 +2388,7 @@ def test_main_keep_going_removes_failed_and_blocked_prior_results(tmp_path):
     results_dir = tmp_path / "results"
     options = ["--nodes-dir", str(nodes_dir), "--results-dir", str(results_dir), "-c1"]
     main([*options, str(job)])
-    combo_dir = results_dir / "job" / "latest"
+    combo_dir = _newest_snapshot(results_dir / "job")
     assert (combo_dir / "failed/out.txt").exists()
     assert (combo_dir / "blocked/out.txt").exists()
 
@@ -2375,6 +2408,7 @@ def test_main_keep_going_removes_failed_and_blocked_prior_results(tmp_path):
 
     assert _real_output(nodes_dir / "source", "out.txt").read_text() == "partial"
     assert _real_output(nodes_dir / "consume", "out.txt").read_text() == "source"
+    combo_dir = _newest_snapshot(results_dir / "job")
     assert not (combo_dir / "failed/out.txt").exists()
     assert not (combo_dir / "blocked/out.txt").exists()
     assert (combo_dir / "cached/out.txt").read_text() == "cached"

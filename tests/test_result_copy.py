@@ -1,5 +1,6 @@
 """Result publication preserves output data without requiring source ACLs."""
 
+from necroflow.cli import _newest_snapshot
 import errno
 import os
 from pathlib import Path
@@ -169,4 +170,6 @@ def test_publication_failure_leaves_completed_nodes_cached(tmp_path, monkeypatch
     original_mtime = output.stat().st_mtime_ns
     cli.main(args)
     assert output.stat().st_mtime_ns == original_mtime
-    assert (results / "job/latest/result/result.txt").read_text() == "result\n"
+    assert (
+        _newest_snapshot(results / "job") / "result/result.txt"
+    ).read_text() == "result\n"

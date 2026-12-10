@@ -193,8 +193,9 @@ def _resolve_request(pipeline, labels: list[str] | None) -> list[_RequestedOutpu
 
 
 # Each publication of a job's results is a snapshot folder named by its UTC
-# time; LATEST is a symlink to the newest one.
-LATEST = "latest"
+# creation time; the newest one is found by parsing those names. Before a run,
+# result paths show SNAPSHOT_TOKEN in place of the folder name.
+SNAPSHOT_TOKEN = "<datetime>"
 _SNAPSHOT_TIME_FORMAT = "%Y-%m-%dT%H-%M-%SZ"
 # As long as any snapshot name, for checking path limits before one exists.
 _SNAPSHOT_NAME_EXAMPLE = "0000-00-00T00-00-00Z"
@@ -482,7 +483,9 @@ def _outputs_payload(combos, *, results_dir: Path) -> dict:
                     "node_key": node.relative_path.as_posix(),
                     "rule": node.rule.__name__ if node.rule else "unknown",
                     "node_path": str(node.path),
-                    "result_path": str(results_dir / label / LATEST / result_rel),
+                    "result_path": str(
+                        results_dir / label / SNAPSHOT_TOKEN / result_rel
+                    ),
                     "relative_path": result_rel.as_posix(),
                     "node_relative_path": node.relative_path.as_posix(),
                 }
@@ -858,7 +861,7 @@ def _outputs(args) -> None:
             node = binding.node
             key = binding.label
             rel = _result_relative_path(node, binding.label)
-            result = results_dir / label / LATEST / rel
+            result = results_dir / label / SNAPSHOT_TOKEN / rel
             print(f"{key}\tnode={node.path}\tresult={result}")
 
 
@@ -1002,9 +1005,9 @@ def _write_execution_summaries(
         invocation_table.update(invocation)
         data["invocation"] = invocation_table
         data["rules"] = rules_array
-        # Results were published first, so LATEST exists; an unchanged run
+        # Results were published first, so a snapshot exists; an unchanged run
         # published nothing and its summary replaces the newest snapshot's.
-        summary = results_dir / label / LATEST / "execution.toml"
+        summary = _newest_snapshot(results_dir / label) / "execution.toml"
         summary.write_text(tomlkit.dumps(data), encoding="utf-8")
         if reporter is not None:
             reporter(label, data.unwrap())
@@ -1122,7 +1125,7 @@ def _materialize_results(
             }
             for binding, relative in published
         }
-        if manifest_outputs == _latest_manifest_outputs(combo_dir):
+        if manifest_outputs == _newest_manifest_outputs(combo_dir):
             continue
         # Results published before snapshots sat directly in the job folder.
         legacy_paths = _owned_result_paths(combo_dir)
@@ -1132,11 +1135,10 @@ def _materialize_results(
             for binding, relative in published:
                 _publish_result(binding.node.path, staging, relative)
             _write_manifest(staging, manifest_outputs)
-            snapshot = _claim_snapshot_name(combo_dir, staging)
+            _claim_snapshot_name(combo_dir, staging)
         finally:
             if staging.exists():
                 shutil.rmtree(staging)
-        _point_latest(combo_dir, snapshot.name)
         if (combo_dir / "manifest.toml").exists():
             _clear_legacy_results(combo_dir, legacy_paths)
 
@@ -1155,10 +1157,42 @@ def _publish_result(source: Path, staging: Path, relative: Path) -> None:
         raise
 
 
-def _latest_manifest_outputs(combo_dir: Path) -> dict | None:
-    """Return the newest snapshot's manifest outputs, or None without one."""
+def _snapshot_order(name: str) -> tuple[datetime, int] | None:
+    """Sort key of a snapshot folder name, or None for any other name.
+
+    Names are a UTC time, plus ``-N`` when several snapshots share a second.
+    """
+    stamp, _, suffix = name.partition("Z")
+    if suffix and not (suffix.startswith("-") and suffix[1:].isdigit()):
+        return None
     try:
-        text = (combo_dir / LATEST / "manifest.toml").read_text(encoding="utf-8")
+        created = datetime.strptime(stamp + "Z", _SNAPSHOT_TIME_FORMAT)
+    except ValueError:
+        return None
+    return created, int(suffix[1:]) if suffix else 1
+
+
+def _newest_snapshot(combo_dir: Path) -> Path | None:
+    """Return a job's newest snapshot folder, or None without one."""
+    try:
+        entries = list(combo_dir.iterdir())
+    except FileNotFoundError:
+        return None
+    snapshots = [
+        (order, entry)
+        for entry in entries
+        if entry.is_dir() and (order := _snapshot_order(entry.name)) is not None
+    ]
+    return max(snapshots)[1] if snapshots else None
+
+
+def _newest_manifest_outputs(combo_dir: Path) -> dict | None:
+    """Return the newest snapshot's manifest outputs, or None without one."""
+    snapshot = _newest_snapshot(combo_dir)
+    if snapshot is None:
+        return None
+    try:
+        text = (snapshot / "manifest.toml").read_text(encoding="utf-8")
         return tomllib.loads(text).get("outputs")
     except (OSError, tomllib.TOMLDecodeError):
         return None
@@ -1174,16 +1208,6 @@ def _claim_snapshot_name(combo_dir: Path, staging: Path) -> Path:
         snapshot = combo_dir / f"{stamp}-{suffix}"
     staging.rename(snapshot)
     return snapshot
-
-
-def _point_latest(combo_dir: Path, snapshot_name: str) -> None:
-    """Atomically point the LATEST symlink at one snapshot."""
-    latest = combo_dir / LATEST
-    if latest.exists() and not latest.is_symlink():
-        raise FileExistsError(f"refusing to replace unmanaged result: {latest}")
-    temporary = combo_dir / f".{LATEST}.necroflow-{secrets.token_hex(8)}"
-    temporary.symlink_to(snapshot_name)
-    os.replace(temporary, latest)
 
 
 def _clear_legacy_results(combo_dir: Path, paths: set[Path]) -> None:

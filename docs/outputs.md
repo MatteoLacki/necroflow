@@ -27,7 +27,6 @@ results/
       execution.toml               ← per-job rule-call summary and timings
     2026-12-07T05-30-12Z/          ← a later run whose outputs differed
       ...
-    latest -> 2026-12-07T05-30-12Z ← symlink to the newest snapshot
   experiment__hg38__bowtie2/
     ...
 ```
@@ -36,10 +35,13 @@ Each run that publishes different outputs adds a snapshot; earlier snapshots
 are never touched, so a rerun after an edit cannot overwrite the results you
 had. A run whose outputs match the newest snapshot's manifest (same labels,
 origins, and content hashes) adds no snapshot; its `execution.toml` replaces
-the one in `latest`. Snapshots are never deleted automatically: remove old ones
+the newest snapshot's. Snapshots are never deleted automatically: remove old ones
 with `rm -r` like anything else. A name already taken within the same second
 gets a `-2`, `-3`, … suffix, for example `2026-12-07T05-30-12Z`, then
-`2026-12-07T05-30-12Z-2`, then `2026-12-07T05-30-12Z-3`.
+`2026-12-07T05-30-12Z-2`, then `2026-12-07T05-30-12Z-3`. The newest snapshot is
+the one with the latest name; `ls` lists them oldest first up to the ninth
+suffix in one second. `necroflow outputs` cannot know a future snapshot's name,
+so it shows a literal `<datetime>` in its place.
 
 Results published before snapshots existed (directly in the job folder, listed
 by a `manifest.toml` there) are deleted on the first publication of a snapshot;
@@ -57,11 +59,11 @@ create copy-on-write clones and fall back to physical copying when cloning is
 unavailable.
 
 A snapshot appears only once all its results have been copied. If copying fails,
-`latest` keeps pointing at the previous snapshot, the error names the result that
+no snapshot is added, the error names the result that
 failed, and the next run retries.
 
 ```text
-results/experiment__hg38__bwa/latest/counts/counts.txt
+results/experiment__hg38__bwa/2026-12-07T05-30-12Z/counts/counts.txt
 ```
 
 Each snapshot's `manifest.toml` identifies every result and its canonical source:

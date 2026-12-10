@@ -1,5 +1,6 @@
 """The installed usage guide must teach a working, cacheable pipeline."""
 
+from necroflow.cli import _newest_snapshot
 import json
 import os
 from pathlib import Path
@@ -49,7 +50,9 @@ def test_guide_example_runs_and_reuses_cache(tmp_path, monkeypatch, capsys):
             assert not list((tmp_path / "nodes").rglob("uppercase.txt"))
         elif command.startswith("necroflow run"):
             summary = tomllib.loads(
-                (tmp_path / "results/job/latest/execution.toml").read_text()
+                (
+                    _newest_snapshot(tmp_path / "results/job") / "execution.toml"
+                ).read_text()
             )
             assert len(summary["rules"]) == 2
             assert all(rule["cached"] is bool(runs) for rule in summary["rules"])
@@ -58,6 +61,6 @@ def test_guide_example_runs_and_reuses_cache(tmp_path, monkeypatch, capsys):
             assert result.stdout == "HELLO NECROFLOW\n"
     assert runs == 2
     manifest = tomllib.loads(
-        (tmp_path / "results/job/latest/manifest.toml").read_text()
+        (_newest_snapshot(tmp_path / "results/job") / "manifest.toml").read_text()
     )
     assert set(manifest["outputs"]) == {"uppercase"}

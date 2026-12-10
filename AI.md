@@ -243,6 +243,17 @@ otherwise `row+N`. A job whose grid or table varies `.pipeline`/`.requests` is
 rejected when the matching CLI flag is given. Docs: `docs/job-toml.md`
 ("Patches and `--config`", "Config tables"), `docs/cli.md`.
 
+## Result snapshots without `latest`
+
+Current: `results/<job>/` holds one snapshot folder per publication, named by
+its UTC creation time (`%Y-%m-%dT%H-%M-%SZ`, `-N` suffix within a second).
+The `latest` symlink was removed on 2026-12-10 (user decision): the newest
+snapshot is found by parsing names (`cli._newest_snapshot`), used to skip
+unchanged publications and to place `execution.toml`. `outputs`/MCP report
+result paths with a literal `<datetime>` (`cli.SNAPSHOT_TOKEN`), because the
+folder of a future run cannot be known (a run may also publish nothing).
+Old `latest` symlinks in existing results are ignored, not deleted.
+
 ## Execution reports
 
 `run()` returns `dict[str, RuleCallExecution]` keyed by each RuleCall stable POSIX relative path. Each event nests every declared output Node key/path and owns call-level duration, result size, state, and cache status. `DAG.run()` stores the same normally returned dict as `dag.last_execution_report`. `.rip/run.toml` and CLI `execution.toml` use the same call unit, so co-output time is never double-counted. Cached calls have no new duration. Call timestamps are taken in the worker thread, so durations exclude coordinator hashing. CLI `execution.toml` reports `cumulative_duration_seconds` (summed), `command_wall_seconds` (overlap counted once), and an `[invocation]` table with `wall_seconds` and `hash_seconds`. Keep-going failures raise `ExecutionFailed` carrying the call-keyed report. Without keep-going, the first failure stops new submissions, calls already running finish and are recorded, and the failure is re-raised. Calls below a failure are `BLOCKED`: never submitted, no report event.

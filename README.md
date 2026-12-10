@@ -90,7 +90,8 @@ necroflow job.toml
 
 Assignments such as `P.counts = ...` give Nodes public Pipeline labels, which
 `.requests` selects. The run executes `counts` and all its ancestors, then copies
-the requested output to `results/job/latest/counts/counts.txt`. If `.requests` is
+the requested output to `results/job/<datetime>/counts/counts.txt`, where
+`<datetime>` is the UTC time the results were published. If `.requests` is
 omitted, necroflow requests every labelled sink Node.
 
 For many runs, use multiple job TOMLs or `__grid` values inside one job TOML:
@@ -150,11 +151,10 @@ results/
       counts/counts.txt       # copy of nodes/count/<provenance_hash>/counts.txt
       manifest.toml           # where each copy came from, and its content hash
       execution.toml          # what ran, and how long it took
-    latest -> 2026-12-08T05-35-05Z
 ```
 
 Per-job copies and `manifest.toml` files get stored by default under `results/`, with one
-timestamped snapshot per changed run and `latest` pointing at the newest. Linux
+snapshot per changed run, named by its UTC creation time. Linux
 and macOS opportunistically use filesystem copy-on-write cloning, so only
 requested outputs can require additional physical storage. See [Where outputs live](docs/outputs.md).
 
