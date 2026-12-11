@@ -1,5 +1,4 @@
-"""Trivial Graph Format and Graphviz DOT rendering for DAGs and stored
-ancestor graphs."""
+"""Graphviz DOT rendering for DAGs and stored ancestor graphs."""
 
 from __future__ import annotations
 
@@ -30,24 +29,6 @@ def _node_label(node: Node) -> str:
     return " ".join(parts)
 
 
-def render_tgf(
-    nodes: list[Node],
-    *,
-    label: Callable[[Node], str] = _node_label,
-) -> str:
-    """Render Nodes as Trivial Graph Format with parent-to-child edges."""
-    node_ids = {node.relative_path: index for index, node in enumerate(nodes, 1)}
-    lines = [f"{node_ids[node.relative_path]} {label(node)}" for node in nodes]
-    lines.append("#")
-    lines.extend(
-        f"{node_ids[parent.relative_path]} {node_ids[node.relative_path]}"
-        for node in nodes
-        for parent in node.parents
-        if parent.relative_path in node_ids
-    )
-    return "\n".join(lines)
-
-
 def _dot_string(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -61,7 +42,7 @@ def render_dot(
 
     Node ids are stable node-store keys. Co-outputs of one RuleCall share a
     dashed cluster, showing which Nodes one command produces together.
-    Rendering is left to Graphviz, e.g. `necroflow graph --dot | dot -Tsvg`.
+    Rendering is left to Graphviz, e.g. `necroflow graph job.toml | dot -Tsvg`.
     """
     keys = {node.relative_path for node in nodes}
     calls: dict[Path, list[Node]] = {}
@@ -93,8 +74,8 @@ def render_dot(
     return "\n".join(lines)
 
 
-def write_ancestor_tgf(call: RuleCall) -> None:
-    """Write a call's outputs and all their ancestor Nodes to ``.rip/graph.tgf``.
+def write_ancestor_graph(call: RuleCall) -> None:
+    """Write a call's outputs and all their ancestor Nodes to ``.rip/graph.dot``.
 
     Ancestors are the parent Nodes actually consumed, transitively; sibling
     outputs of ancestor calls that nothing here consumes are left out.
@@ -108,5 +89,5 @@ def write_ancestor_tgf(call: RuleCall) -> None:
             frontier.extend(node.parents)
     ancestors = call.dag.in_registration_order(seen.values())
     call.metadata_dir.mkdir(parents=True, exist_ok=True)
-    graph = call.metadata_dir / "graph.tgf"
-    graph.write_text(render_tgf(ancestors) + "\n", encoding="utf-8")
+    graph = call.metadata_dir / "graph.dot"
+    graph.write_text(render_dot(ancestors) + "\n", encoding="utf-8")

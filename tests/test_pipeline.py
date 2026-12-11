@@ -523,7 +523,7 @@ def test_dag_require_rejects_non_nodes_and_foreign_nodes(tmp_path):
         dag.require([foreign])
 
 
-def test_pipeline_repr_matches_its_tgf_render(tmp_path):
+def test_pipeline_repr_matches_its_dot_render(tmp_path):
     """Interactive representations must expose the same DAG view as string output."""
 
     pipeline = Pipeline(DAG(tmp_path))
@@ -550,9 +550,9 @@ def test_pipeline_missing_attribute_still_raises():
 
 
 def test_pipeline_save(tmp_path):
-    """Pipeline.save must persist exactly its TGF string representation."""
+    """Pipeline.save must persist exactly its DOT string representation."""
     P = diamond()
-    out = tmp_path / "pipeline.tgf"
+    out = tmp_path / "pipeline.dot"
     P.save(out)
     assert out.exists()
     assert out.read_text() == str(P) + "\n"
@@ -671,8 +671,8 @@ def test_dag_explicit_request():
     assert req_rules == {"make_b", "make_c"}
 
 
-def test_tgf_preserves_long_range_edge():
-    """TGF must retain direct dependencies regardless of topological distance."""
+def test_dot_preserves_long_range_edge():
+    """DOT must retain direct dependencies regardless of topological distance."""
     P = Pipeline(DAG(TEST_NODES_DIR))
     P.a = R_make_a(P, x="x")
     P.b = R_make_b(P, P.a)
@@ -681,17 +681,18 @@ def test_tgf_preserves_long_range_edge():
     rendered = str(P)
     for label in ("make_a", "make_b", "make_c_from_b", "make_e_from_ac"):
         assert label in rendered
-    assert "1 4" in rendered.splitlines()
+    edge = f'  "{P.a.relative_path.as_posix()}" -> "{P.e.relative_path.as_posix()}";'
+    assert edge in rendered.splitlines()
 
 
 def test_dag_save(tmp_path):
-    """DAG.save must persist TGF and retain requested-node labels."""
+    """DAG.save must persist DOT and retain requested-node labels."""
     dag = DAG(tmp_path)
     P = diamond(dag)
     P.finish()
     dag.require(P.sinks())
-    out = tmp_path / "dag.tgf"
+    out = tmp_path / "dag.dot"
     dag.save(out)
     assert out.exists()
     assert out.read_text() == str(dag) + "\n"
-    assert "4 make_d[D:d] [required]" in out.read_text().splitlines()
+    assert '[label="make_d[D:d] [required]"];' in out.read_text()

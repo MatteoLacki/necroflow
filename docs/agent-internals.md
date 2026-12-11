@@ -62,8 +62,8 @@ These have been true since the June refactors and are load-bearing design decisi
 - **Exit 0 with a missing declared output is a failure.** The executor checks `path.exists()`
   after every job.
 - **`.rip/` per-RuleCall metadata**: `dependencies.toml` (the commit record: lineage, recipe, mixed-input plain values,
-  and consumed immutable parent hashes), `{filename}.hash`, `job.log`, `run.toml` (call timings/size), `graph.tgf`
-  (ancestor DAG in Trivial Graph Format), `{filename}.invalidation` (Node invalidator token, when set).
+  and consumed immutable parent hashes), `{filename}.hash`, `job.log`, `run.toml` (call timings/size), `graph.dot`
+  (ancestor DAG in Graphviz DOT), `{filename}.invalidation` (Node invalidator token, when set).
 - **Canonicalization is eager; labels are explicit.** Every `Pipeline(dag, ...)` references a
   shared DAG. A rule call fingerprints and interns its `RuleCall` immediately; equivalent calls
   return identical Node objects. Attribute/item assignment records qualified Pipeline-local labels.
@@ -172,7 +172,7 @@ src/necroflow/
   preflight.py       — run --preflight readiness checks: external inputs, {tool:NAME} programs, Docker
   pipeline.py        — Pipeline (prefixed views, labels, finish)
   workflow.py        — synchronous @workflow decorator and scoped rule ownership
-  tgf.py             — TGF and Graphviz DOT text rendering, Node labels, per-call ancestor graph
+  graphs.py          — Graphviz DOT text rendering, Node labels, per-call ancestor graph
   executor.py        — run(), Execution (per-run Phase state machine), ResourcePool, autoclean,
                        failure handling
   runners.py         — default runner run_call, attempt() with retries and timing, Outcome

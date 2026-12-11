@@ -1,5 +1,7 @@
 """Tests for dependency graph serialization."""
 
+import re
+
 from necroflow import DAG, Node, Pipeline
 from necroflow.rules import Inputs, Outputs, Command
 
@@ -35,26 +37,37 @@ def _diamond(nodes_dir):
     return pipeline
 
 
-EXPECTED = """1 make_a[A:a]
-2 make_b[B:b]
-3 make_c[C:c]
-4 make_d[D:d]
-#
-1 2
-1 3
-2 4
-3 4"""
+def _labelled_graph(dot: str) -> tuple[list[str], set[tuple[str, str]]]:
+    """Return DOT node labels in order and edges as (parent, child) labels."""
+    labels = dict(re.findall(r'^\s*"([^"]+)" \[label="([^"]+)"\];$', dot, re.M))
+    edges = re.findall(r'^\s*"([^"]+)" -> "([^"]+)";$', dot, re.M)
+    return list(labels.values()), {(labels[a], labels[b]) for a, b in edges}
 
 
-def test_pipeline_renders_standard_tgf(tmp_path):
-    """Text rendering must use TGF node records and parent-to-child edges."""
+DIAMOND = (
+    ["make_a[A:a]", "make_b[B:b]", "make_c[C:c]", "make_d[D:d]"],
+    {
+        ("make_a[A:a]", "make_b[B:b]"),
+        ("make_a[A:a]", "make_c[C:c]"),
+        ("make_b[B:b]", "make_d[D:d]"),
+        ("make_c[C:c]", "make_d[D:d]"),
+    },
+)
+
+
+def test_pipeline_renders_dot(tmp_path):
+    """Text rendering must be Graphviz DOT with parent-to-child edges."""
     pipeline = _diamond(tmp_path)
 
-    assert str(pipeline) == EXPECTED
+    rendered = str(pipeline)
+
+    assert rendered.startswith("digraph necroflow {\n")
+    assert rendered.endswith("\n}")
+    assert _labelled_graph(rendered) == DIAMOND
 
 
-def test_success_writes_ancestor_tgf_only(tmp_path):
-    """Successful calls must store their ancestor graph as graph.tgf, not graph.txt."""
+def test_success_writes_ancestor_graph_as_dot(tmp_path):
+    """Successful calls must store their ancestor graph as .rip/graph.dot."""
     pipeline = _diamond(tmp_path)
     pipeline.finish()
     pipeline.dag.require([pipeline.d])
@@ -62,8 +75,8 @@ def test_success_writes_ancestor_tgf_only(tmp_path):
     pipeline.dag.run()
 
     rip = pipeline.d.path.parent / ".rip"
-    assert (rip / "graph.tgf").read_text() == EXPECTED + "\n"
-    assert not (rip / "graph.txt").exists()
+    assert (rip / "graph.dot").read_text() == str(pipeline) + "\n"
+    assert not (rip / "graph.tgf").exists()
 
 
 MAKE_PAIR = Command._create(
@@ -71,8 +84,8 @@ MAKE_PAIR = Command._create(
 )
 
 
-def test_ancestor_tgf_lists_every_co_output(tmp_path):
-    """A multi-output call's graph.tgf must show all of its outputs.
+def test_ancestor_graph_lists_every_co_output(tmp_path):
+    """A multi-output call's graph.dot must show all of its outputs.
 
     The graph is per RuleCall, the unit that ran; starting it from the first
     output alone silently dropped the sibling outputs.
@@ -85,16 +98,17 @@ def test_ancestor_tgf_lists_every_co_output(tmp_path):
 
     pipeline.dag.run()
 
-    graph = pipeline.b.rule_call.metadata_dir / "graph.tgf"
-    assert graph.read_text() == (
-        "1 make_a[A:a]\n2 make_pair[B:b]\n3 make_pair[C:c]\n#\n1 2\n1 3\n"
+    graph = (pipeline.b.rule_call.metadata_dir / "graph.dot").read_text()
+    assert _labelled_graph(graph) == (
+        ["make_a[A:a]", "make_pair[B:b]", "make_pair[C:c]"],
+        {("make_a[A:a]", "make_pair[B:b]"), ("make_a[A:a]", "make_pair[C:c]")},
     )
+    assert "subgraph" in graph
 
 
 def test_graph_labels_show_resource_overrides(tmp_path):
-    """Text and DOT graphs must show requests selected by the resource file."""
+    """Graphs must show requests selected by the resource file."""
     from necroflow import Constraints
-    from necroflow.tgf import render_dot
 
     rule = Command._create(
         "override", Inputs(), Outputs(a=A), "touch {a}", Constraints(threads=1)
@@ -103,4 +117,3 @@ def test_graph_labels_show_resource_overrides(tmp_path):
     pipeline.a = rule(pipeline)
     assert "threads=7" in str(pipeline)
     assert "threads=1" not in str(pipeline)
-    assert "threads=7" in render_dot(pipeline.nodes)

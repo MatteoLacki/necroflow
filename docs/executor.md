@@ -132,7 +132,7 @@ When the realized command selects a `Docker` input (see [Docker execution](rules
 After runner success, executor:
 
 1. validates every declared output;
-2. writes `graph.tgf`;
+2. writes `graph.dot`;
 3. writes `run.toml`;
 4. writes output hashes and invalidator tokens, then `dependencies.toml` last;
 5. records one `RuleCallExecution`;
@@ -149,7 +149,7 @@ Shared metadata:
   <filename>.hash
   <filename>.stat
   <filename>.invalidation
-  graph.tgf
+  graph.dot
   job.log
   run.toml
 ```
@@ -157,9 +157,9 @@ Shared metadata:
 `run.toml` stores call-level timestamps, `duration_seconds`, exit code, and total non-`.rip` workdir size.
 Timestamps are taken in the worker thread around the command attempts, so a call's duration never includes
 coordinator work such as hashing another call's outputs.
-`graph.tgf` stores every output of the call plus the ancestor Nodes it consumed, in DAG registration order:
-numbered Nodes followed by parent-to-child edge pairs in
-[Trivial Graph Format](https://docs.gephi.org/desktop/User_Manual/Import/Trivial_Graph_Format/).
+`graph.dot` stores every output of the call plus the ancestor Nodes it consumed, in DAG registration order,
+as [Graphviz DOT](https://graphviz.org/doc/info/lang.html) text: Node keys as ids, parent-to-child edges, and
+each RuleCall's co-outputs in a dashed cluster. Render it with `dot -Tsvg graph.dot > graph.svg`.
 
 ## Execution report
 

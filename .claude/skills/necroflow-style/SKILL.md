@@ -89,7 +89,7 @@ The current `@workflow` ContextVar supplies rule ownership only; labels still
 require `P.name = node` or `P[label] = node`. It does not auto-register labels.
 
 ### External deps for things pure Python can do
-`pipeline.plot()` used `networkx` + `matplotlib` for DAG rendering. Removed. Replaced with a small pure-Python TGF writer. No dependency beats a dependency.
+`pipeline.plot()` used `networkx` + `matplotlib` for DAG rendering. Removed. Replaced with a small pure-Python Graphviz DOT writer. No dependency beats a dependency.
 
 ### Set-based done-tracking via `id()`
 The first executor: `done_ids = {id(n) for n in nodes if check_cache(n)}`. Two problems:

@@ -22,7 +22,7 @@ from necroflow.rules import default_thread_cap
 from necroflow.resources import normalize_resource
 from necroflow.runners import Outcome, Runner, attempt, run_call
 from necroflow.schedulers import Scheduler, fifo_scheduler
-from necroflow.tgf import write_ancestor_tgf
+from necroflow.graphs import write_ancestor_graph
 
 
 class Phase(Enum):
@@ -251,7 +251,7 @@ class Execution:
             raise RuntimeError(
                 "command succeeded but output missing: " + ", ".join(map(str, missing))
             )
-        write_ancestor_tgf(call)
+        write_ancestor_graph(call)
         event = RuleCallExecution.from_call(
             call,
             state="up_to_date",

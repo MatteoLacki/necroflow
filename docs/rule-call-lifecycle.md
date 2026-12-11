@@ -883,7 +883,7 @@ nodes/upper/3181b2ab…/
     ├── dependencies.toml    what the call is and what it consumed (below)
     ├── upper.txt.hash       blake3:5b4b3e31…
     ├── upper.txt.stat       digest of size, mtime, ctime, inode: is .hash still valid?
-    ├── graph.tgf            this call and its ancestors
+    ├── graph.dot            this call and its ancestors
     ├── run.toml             start, finish, duration, exit code, output size
     └── job.log              the command's output
 ```

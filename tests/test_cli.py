@@ -19,7 +19,7 @@ import pytest
 import necroflow.cli as cli_core
 from necroflow.config import iter_job_configs
 from necroflow.planning import plan_execution
-from necroflow.tgf import render_dot
+from necroflow.graphs import render_dot
 from pathlib import Path
 from necroflow import Node, Pipeline, DAG, command, outputs, shell
 from necroflow.cli import (
@@ -2639,11 +2639,11 @@ def test_provenance_json_prints_metadata(tmp_path, factory_file, capsys):
 
 
 def test_graph_output_writes_rendered_dag(tmp_path, factory_file):
-    """Graph output files must contain the same TGF DAG without executing it."""
+    """Graph output files must contain the same DOT DAG without executing it."""
 
     job = tmp_path / "job.toml"
     job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
-    graph = tmp_path / "graph.tgf"
+    graph = tmp_path / "graph.dot"
 
     main(
         [
@@ -2661,7 +2661,8 @@ def test_graph_output_writes_rendered_dag(tmp_path, factory_file):
     rendered = graph.read_text()
     assert "make_a" in rendered
     assert "make_b" in rendered
-    assert "\n#\n" in rendered
+    assert rendered.startswith("digraph necroflow {")
+    assert " -> " in rendered
     assert not list((tmp_path / "out").rglob("a.txt"))
 
 
@@ -2694,7 +2695,7 @@ def _graph_dot(tmp_path, capsys) -> tuple[str, dict]:
     ]
     main(["graph", "--json", *roots])
     graph = _json_stdout(capsys)
-    main(["graph", "--dot", *roots])
+    main(["graph", *roots])
     return capsys.readouterr().out, graph
 
 

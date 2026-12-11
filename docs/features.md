@@ -52,7 +52,7 @@ A compact map of what necroflow does today.
   - owns the node store and canonical RuleCall registry
   - immediate shared-node interning across Pipelines
   - requested target nodes
-  - TGF graph rendering / save
+  - Graphviz DOT graph rendering / save
 
 ## Commands
 
@@ -132,9 +132,8 @@ A compact map of what necroflow does today.
 - init subcommand
   - canonical starter workflow scaffold
 - guide subcommand (packaged agent usage skill)
-- graph subcommand
+- graph subcommand, Graphviz DOT text (pipe to `dot -Tsvg`)
   - `--json` machine-readable graph
-  - `--dot` Graphviz DOT text (pipe to `dot -Tsvg`)
 - outputs subcommand
   - `--json` requested output paths
 - provenance subcommand
@@ -213,7 +212,7 @@ A compact map of what necroflow does today.
 - invalidation token files
 - `job.log`
 - `run.toml` runtime stats
-- `graph.tgf` ancestor DAG (Trivial Graph Format)
+- `graph.dot` ancestor DAG (Graphviz DOT)
 - provenance CLI display
 - node-store cleaning documented as plain rm (no gc command)
 

@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 from necroflow.dag import DAG
 from necroflow.fs import _normalize_shellpath
 from necroflow.nodes import Node
-from necroflow.tgf import render_tgf
+from necroflow.graphs import render_dot
 
 _LINUX_NAME_MAX = 255
 _LINUX_PATH_MAX = 4096
@@ -267,8 +267,8 @@ class Pipeline:
         return str(self)
 
     def __str__(self) -> str:
-        return render_tgf(self.nodes)
+        return render_dot(self.nodes)
 
     def save(self, path) -> None:
-        """Write the DAG in Trivial Graph Format."""
+        """Write the Pipeline's Nodes as Graphviz DOT text."""
         Path(path).write_text(str(self) + "\n", encoding="utf-8")
