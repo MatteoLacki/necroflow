@@ -348,7 +348,7 @@ def _claim_job_name(
     if previous is not None:
         previous_path, previous_index = previous
         suggestion = (
-            "Change grid values or __label markers to give each "
+            "Change grid values or .label markers to give each "
             "configuration a unique job name."
             if previous_path == job_path
             else "Rename one job TOML file to give each job a unique name."

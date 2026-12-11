@@ -243,6 +243,14 @@ otherwise `row+N`. A job whose grid or table varies `.pipeline`/`.requests` is
 rejected when the matching CLI flag is given. Docs: `docs/job-toml.md`
 ("Patches and `--config`", "Config tables"), `docs/cli.md`.
 
+## Job TOML key conventions
+
+Current (2026-12-11, user decision): a `__` suffix attaches to an existing key
+(`x__grid`); a separate necroflow key starts with a dot (`.pipeline`,
+`.requests`, `.extends`, and `.label` inside a grid table, formerly `__label`).
+Dot keys must be quoted in TOML (`".label" = "human"`). An old `__label` is no
+longer special: it reaches the workflow as an ordinary key.
+
 ## Result snapshots without `latest`
 
 Current: `results/<job>/` holds one snapshot folder per publication, named by

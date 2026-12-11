@@ -189,6 +189,7 @@ A compact map of what necroflow does today.
 - multiple job files
 - short deterministic combo labels; `--long-names` includes full parameter paths
   - string grid values named by the tokens that tell them apart (`s1`, `s2` for `/data/s1.fastq.gz`, `/data/s2.fastq.gz`)
+  - `".label"` names an alternative in an array-of-tables grid
 - duplicate job and expanded result-label rejection
 
 ## Validation

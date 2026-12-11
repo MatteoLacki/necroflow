@@ -46,9 +46,9 @@ def _expand_aot_element(elem_table, grid_suffixes):
 
     base = _aot_elem_to_plain_table(elem_table)
     explicit_label = None
-    if "__label" in base:
-        explicit_label = str(base["__label"])
-        del base["__label"]
+    if ".label" in base:
+        explicit_label = str(base[".label"])
+        del base[".label"]
 
     walk_elem(base)
 
@@ -67,12 +67,12 @@ def _expand_aot_element(elem_table, grid_suffixes):
                     f"{name.replace('.', '_')}+{_grid_value_label(vals, i)}"
                     for name, vals, i in zip(names, values, positions)
                 )
-                variant["__label"] = f"{explicit_label}__{dimensions}"
+                variant[".label"] = f"{explicit_label}__{dimensions}"
             results.append(variant)
 
     if explicit_label is not None and not local_grids:
         for variant in results:
-            variant["__label"] = explicit_label
+            variant[".label"] = explicit_label
     return results
 
 
@@ -304,18 +304,18 @@ def make_config_name(
 
 
 def _without_label(value):
-    """Return a copy of a grid table with its ``__label`` marker removed."""
-    if not isinstance(value, dict) or "__label" not in value:
+    """Return a copy of a grid table with its ``.label`` marker removed."""
+    if not isinstance(value, dict) or ".label" not in value:
         return value
     stripped = _aot_elem_to_plain_table(value)
-    del stripped["__label"]
+    del stripped[".label"]
     return stripped
 
 
 def _split_grid_labels(grid_params):
     """Return per-parameter labels alongside label-free grid values.
 
-    Reading ``__label`` and removing it happen here together on purpose. When
+    Reading ``.label`` and removing it happen here together on purpose. When
     they were separate steps, running the removal first left every table
     unlabelled, so labels silently fell back to an auto-detected column and
     every generated config filename changed without an error.
@@ -328,9 +328,9 @@ def _split_grid_labels(grid_params):
         if not (vals and isinstance(vals[0], dict)):
             values[name] = vals
             continue
-        if any("__label" in v for v in vals):
+        if any(".label" in v for v in vals):
             labels[name] = [
-                sanitize_for_filename(str(v["__label"])) if "__label" in v else str(i)
+                sanitize_for_filename(str(v[".label"])) if ".label" in v else str(i)
                 for i, v in enumerate(vals)
             ]
         else:

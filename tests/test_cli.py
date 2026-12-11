@@ -1688,7 +1688,7 @@ def test_main_rejects_colliding_grid_names_before_execution(tmp_path, factory_fi
     message = str(caught.value)
     assert str(job) in message
     assert "configuration 1" in message and "configuration 2" in message
-    assert "Change grid values or __label markers" in message
+    assert "Change grid values or .label markers" in message
     assert not outdir.exists()
 
 

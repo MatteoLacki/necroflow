@@ -84,15 +84,15 @@ adapters__grid = [["AGATCGG", "CTGTCTC"], ["TGGAATTC"]]
 This gives two runs, with `adapters = ["AGATCGG", "CTGTCTC"]` and
 `adapters = ["TGGAATTC"]`, named `job__adapters+'AGATCGG'-'CTGTCTC'` and
 `job__adapters+'TGGAATTC'`. For readable names, put the list in a table, grid
-the table as an array of tables, and name each alternative with `__label`:
+the table as an array of tables, and name each alternative with `.label`:
 
 ```toml
 [[trim__grid]]
-__label = "truseq"
+".label" = "truseq"
 adapters = ["AGATCGG", "CTGTCTC"]
 
 [[trim__grid]]
-__label = "smallrna"
+".label" = "smallrna"
 adapters = ["TGGAATTC"]
 ```
 
@@ -106,7 +106,7 @@ Two nested parameter paths that shorten to the same trailing key name (e.g.
 `model.width__grid` and `optim.width__grid`) are rejected rather than silently
 colliding.
 
-Expanded configuration names must also be unique. If grid values or `__label`
+Expanded configuration names must also be unique. If grid values or `.label`
 markers produce the same result name after sanitization, the CLI reports the job
 file and both configuration numbers before execution. Change those values or
 markers to give each configuration a distinct name.

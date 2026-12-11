@@ -123,7 +123,7 @@ def test_table_grid_inner_dimensions_extend_explicit_labels():
     """An explicit table label stays unique when that table contains a grid."""
     doc = parse(
         "[[model__grid]]\n"
-        '__label = "family"\n'
+        '".label" = "family"\n'
         'name = "alpha"\n'
         "width__grid = [64, 128]\n"
     )
@@ -155,10 +155,10 @@ def test_empty_grid_is_rejected_with_its_config_path():
     [
         (
             "[[model__grid]]\n"
-            '__label = "small"\n'
+            '".label" = "small"\n'
             "width = 64\n"
             "[[model__grid]]\n"
-            '__label = "large"\n'
+            '".label" = "large"\n'
             "width = 128\n",
             ["job__model+small", "job__model+large"],
         ),
@@ -182,7 +182,7 @@ def test_table_grids_receive_stable_human_readable_labels(source, expected_label
     results = list(iter_configs(parse(source), base_stem="job"))
 
     assert [label for label, _ in results] == expected_labels
-    assert all("__label" not in config["model"] for _, config in results)
+    assert all(".label" not in config["model"] for _, config in results)
 
 
 def test_table_grid_labels_track_their_values_across_axes():
@@ -195,10 +195,10 @@ def test_table_grid_labels_track_their_values_across_axes():
     doc = parse(
         "depth__grid = [1, 2]\n"
         "[[model__grid]]\n"
-        '__label = "small"\n'
+        '".label" = "small"\n'
         'weights = "s.pt"\n'
         "[[model__grid]]\n"
-        '__label = "large"\n'
+        '".label" = "large"\n'
         'weights = "l.pt"\n'
     )
 
@@ -214,7 +214,7 @@ def test_partially_labelled_table_grid_falls_back_to_position():
     """An unlabelled variant among labelled ones keeps its positional label."""
     doc = parse(
         "[[model__grid]]\n"
-        '__label = "small"\n'
+        '".label" = "small"\n'
         "width = 64\n"
         "[[model__grid]]\n"
         "width = 128\n"
@@ -223,7 +223,7 @@ def test_partially_labelled_table_grid_falls_back_to_position():
     results = list(iter_configs(doc, base_stem="job"))
 
     assert [label for label, _ in results] == ["job__model+small", "job__model+1"]
-    assert all("__label" not in config["model"] for _, config in results)
+    assert all(".label" not in config["model"] for _, config in results)
 
 
 def test_custom_grid_suffix_and_label_options_are_honored():
@@ -277,7 +277,7 @@ def test_labelled_table_grid_names_nested_string_values_symmetrically():
     """A grid nested in a labelled table names its first value like the rest."""
     doc = parse(
         "[[sample__grid]]\n"
-        '__label = "mouse"\n'
+        '".label" = "mouse"\n'
         'fastq__grid = ["/data/m1.fastq.gz", "/data/m2.fastq.gz"]\n'
     )
     results = list(iter_configs(doc, base_stem="job"))
