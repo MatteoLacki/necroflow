@@ -178,6 +178,7 @@ A compact map of what necroflow does today.
   - a job varying an overridden key (grid or config-table column) is rejected
 - metadata-stripped config passed to workflow
 - `__grid` expansion, including metadata keys such as `.pipeline__grid`
+  - list-valued parameters grid as lists of lists, one inner list per run
 - `.extends` table inheritance within one job TOML
 - `--patch PATCH.toml` merged over every job before grid expansion; `x` replaces `x__grid` and vice versa
 - `--config KEY=VALUE` sets one value in every job, as in Snakemake; dotted keys, TOML values, applied after patches

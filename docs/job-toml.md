@@ -74,6 +74,31 @@ and pipeline evaluation as such.
 Any TOML key ending in `__grid` is such a list; each run sees the key without the
 suffix, holding one of the values.
 
+A parameter that is itself a list is therefore grided as a list of lists; each
+inner list is one value and is not expanded further:
+
+```toml
+adapters__grid = [["AGATCGG", "CTGTCTC"], ["TGGAATTC"]]
+```
+
+This gives two runs, with `adapters = ["AGATCGG", "CTGTCTC"]` and
+`adapters = ["TGGAATTC"]`, named `job__adapters+'AGATCGG'-'CTGTCTC'` and
+`job__adapters+'TGGAATTC'`. For readable names, put the list in a table, grid
+the table as an array of tables, and name each alternative with `__label`:
+
+```toml
+[[trim__grid]]
+__label = "truseq"
+adapters = ["AGATCGG", "CTGTCTC"]
+
+[[trim__grid]]
+__label = "smallrna"
+adapters = ["TGGAATTC"]
+```
+
+The runs are then `job__truseq` and `job__smallrna`, and the workflow reads
+`config["trim"]["adapters"]`.
+
 Result-folder labels are short and deduplicated. A parameter's value is written bare, without its
 key, whenever that value set cannot be confused with any other grid parameter's;
 otherwise the shortened key name is kept as a `key=value` prefix to disambiguate.
