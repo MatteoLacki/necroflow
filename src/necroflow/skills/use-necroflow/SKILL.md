@@ -69,8 +69,10 @@ Expected text: `HELLO NECROFLOW`. The second run reuses both cached rule calls.
 `nodes/` holds canonical cached artifacts; `results/job/` holds one snapshot
 folder per run whose outputs changed, named by its UTC creation time
 (`2026-12-10T13-27-12Z`, so `ls` lists them oldest first), each with output
-copies, `manifest.toml` (origins/content hashes), and `execution.toml`. An
-unchanged rerun adds no snapshot; its `execution.toml` replaces the newest one's.
+copies, `manifest.toml` (origins/content hashes), `execution.toml`, and
+`job.toml`, the job's final config after all overrides: `necroflow run
+results/job/<datetime>/job.toml` reruns that same job. An unchanged rerun adds no
+snapshot; its `execution.toml` and `job.toml` replace the newest one's.
 `necroflow outputs` shows result paths with a literal `<datetime>` in place of
 the snapshot folder, which only exists after a run.
 Set `--nodes-dir` and `--results-dir` explicitly when choosing other roots.

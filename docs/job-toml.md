@@ -204,4 +204,8 @@ values in order, then `--pipeline` and `--request`. Results keep the job file's
 name, extended by the row's name when a table is given. In Python, pass
 `iter_job_configs(path, patches=[...], config_table=..., config_settings=[...])`.
 
+Each result snapshot keeps the job as it ran, all of the above applied, as
+`results/<job>/<datetime>/<job>.toml`; running that file reruns the same job.
+See [Where outputs live](outputs.md).
+
 [Previous: Command-Line Interface](cli.md) | [README](../README.md) | [Next: Config Validation](config-validation.md)

@@ -53,6 +53,19 @@ class JobConfig:
     pipeline_spec: str | None
     request_labels: list[str] | None
 
+    def job_toml(self) -> str:
+        """Render this config as a job TOML that runs it again as one job.
+
+        Saved under the job's own name, the file yields a job of the same name.
+        """
+        doc: dict[str, Any] = {}
+        if self.pipeline_spec is not None:
+            doc[".pipeline"] = self.pipeline_spec
+        if self.request_labels is not None:
+            doc[".requests"] = self.request_labels
+        doc.update(self.config)
+        return tomlkit.dumps(doc)
+
 
 @cache
 def load_callable(spec: str, *, kind: str = "callable") -> Callable:

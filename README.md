@@ -151,10 +151,14 @@ results/
       counts/counts.txt       # copy of nodes/count/<provenance_hash>/counts.txt
       manifest.toml           # where each copy came from, and its content hash
       execution.toml          # what ran, and how long it took
+      job.toml                # the job's final config; reruns this job
 ```
 
 Per-job copies and `manifest.toml` files get stored by default under `results/`, with one
-snapshot per changed run, named by its UTC creation time. Linux
+snapshot per changed run, named by its UTC creation time. Each snapshot's
+`<job>.toml` holds the job's config after every override, so
+`necroflow run results/job/<datetime>/job.toml`, run from the project folder,
+rebuilds that job into the same job folder. Linux
 and macOS opportunistically use filesystem copy-on-write cloning, so only
 requested outputs can require additional physical storage. See [Where outputs live](docs/outputs.md).
 

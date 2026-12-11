@@ -260,6 +260,13 @@ snapshot is found by parsing names (`cli._newest_snapshot`), used to skip
 unchanged publications and to place `execution.toml`. `outputs`/MCP report
 result paths with a literal `<datetime>` (`cli.SNAPSHOT_TOKEN`), because the
 folder of a future run cannot be known (a run may also publish nothing).
+Since 2026-12-11 each snapshot also holds `<job>.toml` (`JobConfig.job_toml`,
+written by `cli._write_job_tomls`): the final config with `.pipeline`/`.requests`,
+no grids, so its stem is the job name and rerunning it lands in the same job
+folder. Paths stay as written: they resolve from the run folder, not the job
+file. The pipeline code is deliberately not copied or versioned (user decision:
+that is git's job). Job names `manifest`/`execution` are rejected
+(`_SNAPSHOT_FILE_STEMS`).
 Old `latest` symlinks in existing results are ignored, not deleted.
 
 ## Execution reports

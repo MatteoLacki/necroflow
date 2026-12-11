@@ -25,6 +25,7 @@ results/
       {node_name}/{file}           ← copies of requested node outputs only
       manifest.toml                ← paths, origin node keys, and content hashes
       execution.toml               ← per-job rule-call summary and timings
+      experiment__hg38__bwa.toml   ← the job's final config, ready to rerun
     2026-12-07T05-30-12Z/          ← a later run whose outputs differed
       ...
   experiment__hg38__bowtie2/
@@ -34,14 +35,30 @@ results/
 Each run that publishes different outputs adds a snapshot; earlier snapshots
 are never touched, so a rerun after an edit cannot overwrite the results you
 had. A run whose outputs match the newest snapshot's manifest (same labels,
-origins, and content hashes) adds no snapshot; its `execution.toml` replaces
-the newest snapshot's. Snapshots are never deleted automatically: remove old ones
+origins, and content hashes) adds no snapshot; its `execution.toml` and
+`<job>.toml` replace the newest snapshot's. Snapshots are never deleted automatically: remove old ones
 with `rm -r` like anything else. A name already taken within the same second
 gets a `-2`, `-3`, … suffix, for example `2026-12-07T05-30-12Z`, then
 `2026-12-07T05-30-12Z-2`, then `2026-12-07T05-30-12Z-3`. The newest snapshot is
 the one with the latest name; `ls` lists them oldest first up to the ninth
 suffix in one second. `necroflow outputs` cannot know a future snapshot's name,
 so it shows a literal `<datetime>` in its place.
+
+`<job>.toml` is the job as it ran: the job TOML after `--patch` files, its
+config-table row, `--config` settings, and grid expansion, with `.pipeline` and
+`.requests` set to the values used, `--pipeline` and `--request` included. It
+has no grids, so its file name is the job name, and running it from the project
+folder rebuilds the same job into the same `results/<job>/` folder:
+
+```bash
+necroflow run results/experiment__hg38__bwa/2026-12-05T06-02-35Z/experiment__hg38__bwa.toml
+```
+
+Paths in it are kept as written, since necroflow resolves them from the folder
+it runs in, not from the job file. It records configuration, not code: rerunning
+it later uses the pipeline code as it is then, which git keeps track of. Jobs
+cannot be named `manifest` or `execution`, whose `.toml` the snapshot already
+holds.
 
 Results published before snapshots existed (directly in the job folder, listed
 by a `manifest.toml` there) are deleted on the first publication of a snapshot;

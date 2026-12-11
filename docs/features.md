@@ -207,6 +207,7 @@ A compact map of what necroflow does today.
   - `outputs` shows `<datetime>` in place of the snapshot folder
 - `manifest.toml` with paths, origin node keys, and content hashes
 - `execution.toml` for requested rule calls, outputs, summed and wall runtime, and hashing time
+- `<job>.toml` with the job's final config, rerunnable as the same job
 - `dependencies.toml` with consumed parent hashes
 - content hash files
 - invalidation token files

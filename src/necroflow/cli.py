@@ -199,11 +199,18 @@ SNAPSHOT_TOKEN = "<datetime>"
 _SNAPSHOT_TIME_FORMAT = "%Y-%m-%dT%H-%M-%SZ"
 # As long as any snapshot name, for checking path limits before one exists.
 _SNAPSHOT_NAME_EXAMPLE = "0000-00-00T00-00-00Z"
+# Files a snapshot holds beside its outputs and the job's <job>.toml.
+_SNAPSHOT_FILE_STEMS = ("manifest", "execution")
 
 
 def _validate_result_paths(results_dir: Path, combos: list[_Combo]) -> None:
     """Validate requested result paths against the destination filesystem."""
     for job_label, _pipeline, request in combos:
+        if job_label in _SNAPSHOT_FILE_STEMS:
+            raise ValueError(
+                f"job name {job_label!r} is reserved: the snapshot's "
+                f"{job_label}.toml would collide with the job's own copy"
+            )
         for binding in request:
             path = (
                 results_dir
@@ -255,19 +262,7 @@ def _build_dag_from_jobs(args, *, nodes_dir: Path):
     for job_path_str in args.jobs:
         job_path = Path(job_path_str)
         try:
-            job_configs = _apply_cli_overrides(
-                iter_job_configs(
-                    job_path,
-                    require_pipeline=getattr(args, "pipeline", None) is None,
-                    short_names=not getattr(args, "long_names", False),
-                    patches=getattr(args, "patches", []),
-                    config_settings=getattr(args, "config_settings", []),
-                    config_table=getattr(args, "configtable", None),
-                ),
-                args,
-                job_path,
-            )
-            for index, job_config in enumerate(job_configs, start=1):
+            for index, job_config in enumerate(_job_configs(args, job_path), start=1):
                 _claim_job_name(job_origins, job_config.label, job_path, index)
                 if validators:
                     _validate_job_config(job_config, validators, job_path)
@@ -289,6 +284,22 @@ def _build_dag_from_jobs(args, *, nodes_dir: Path):
     except ValueError as exc:
         raise SystemExit(f"error: {exc}") from exc
     return dag, combos, forced_stale_call_keys
+
+
+def _job_configs(args, job_path: Path):
+    """Yield one job file's configs with every command-line override applied."""
+    return _apply_cli_overrides(
+        iter_job_configs(
+            job_path,
+            require_pipeline=getattr(args, "pipeline", None) is None,
+            short_names=not getattr(args, "long_names", False),
+            patches=getattr(args, "patches", []),
+            config_settings=getattr(args, "config_settings", []),
+            config_table=getattr(args, "configtable", None),
+        ),
+        args,
+        job_path,
+    )
 
 
 def _apply_cli_overrides(job_configs, args, job_path: Path):
@@ -762,6 +773,11 @@ def _run(args) -> None:
     # the invocation's hashing time.
     hasher = TimedHasher(_load_hasher(args.hasher))
     resource_caps = _parse_resource_caps(args)
+    job_tomls = {
+        job_config.label: job_config.job_toml()
+        for job_path in args.jobs
+        for job_config in _job_configs(args, Path(job_path))
+    }
     started = time.perf_counter()
 
     def materialize(report):
@@ -795,6 +811,7 @@ def _run(args) -> None:
         _write_execution_summaries(
             results_dir, combos, report, invocation, reporter=reporter
         )
+        _write_job_tomls(results_dir, job_tomls)
 
     dag.run(
         resource_caps=resource_caps,
@@ -1011,6 +1028,19 @@ def _write_execution_summaries(
         summary.write_text(tomlkit.dumps(data), encoding="utf-8")
         if reporter is not None:
             reporter(label, data.unwrap())
+
+
+def _write_job_tomls(results_dir: Path, job_tomls: dict[str, str]) -> None:
+    """Save each job's final config as ``<job>.toml`` in its newest snapshot.
+
+    Run from the project folder, that file rebuilds the same job, publishing
+    into the same job folder. Like ``execution.toml``, it replaces the newest
+    snapshot's copy when the run published nothing new.
+    """
+    for label, text in job_tomls.items():
+        (_newest_snapshot(results_dir / label) / f"{label}.toml").write_text(
+            text, encoding="utf-8"
+        )
 
 
 def _call_summary_table(call, event, pipeline: Pipeline):

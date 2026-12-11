@@ -1409,6 +1409,7 @@ def test_main_materializes_results_while_node_store_is_locked(
     monkeypatch.setattr(cli_core, "_materialize_results", assert_locked)
     # Nothing was published, so there is no snapshot to hold a summary.
     monkeypatch.setattr(cli_core, "_write_execution_summaries", lambda *a, **k: None)
+    monkeypatch.setattr(cli_core, "_write_job_tomls", lambda *a, **k: None)
 
     main(
         [
@@ -1997,6 +1998,44 @@ def test_cli_invalid_shellpath_errors_cleanly(tmp_path, factory_file):
 
     with pytest.raises(SystemExit, match="shellpath does not exist"):
         main(["--shellpath", str(tmp_path / "missing-shell"), str(job)])
+
+
+def test_snapshot_job_toml_reruns_the_same_job(tmp_path, factory_file):
+    """Each snapshot keeps its job's final config, named after the job."""
+    job = tmp_path / "job.toml"
+    job.write_text(
+        f'".pipeline" = "{factory_file}:factory"\nv__grid = ["hello", "bye"]\n'
+    )
+    results_dir = tmp_path / "results"
+    roots = ["--nodes-dir", str(tmp_path / "nodes"), "--results-dir", str(results_dir)]
+
+    main([*roots, "--request", "b", "--config", "x=1", str(job)])
+
+    assert sorted(p.name for p in results_dir.iterdir()) == ["job__bye", "job__hello"]
+    snapshot = _newest_snapshot(results_dir / "job__hello")
+    copy = snapshot / "job__hello.toml"
+    assert tomlkit.parse(copy.read_text()).unwrap() == {
+        ".pipeline": f"{factory_file}:factory",
+        ".requests": ["b"],
+        "v": "hello",
+        "x": 1,
+    }
+
+    main([*roots, str(copy)])
+
+    assert sorted(p.name for p in results_dir.iterdir()) == ["job__bye", "job__hello"]
+    assert _newest_snapshot(results_dir / "job__hello") == snapshot
+    assert _snapshots(results_dir / "job__hello") == [snapshot.name]
+    assert tomlkit.parse(copy.read_text())["v"] == "hello"
+
+
+@pytest.mark.parametrize("name", ["manifest", "execution"])
+def test_job_names_of_snapshot_files_are_reserved(tmp_path, factory_file, name):
+    job = tmp_path / f"{name}.toml"
+    job.write_text(f'".pipeline" = "{factory_file}:factory"\nv = "hello"\n')
+
+    with pytest.raises(SystemExit, match=f"job name '{name}' is reserved"):
+        main(["--results-dir", str(tmp_path / "results"), str(job)])
 
 
 def test_main_writes_execution_summary_for_requested_ancestors(tmp_path, factory_file):
