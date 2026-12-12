@@ -62,7 +62,6 @@ Forced labels do not add requirements.
 ```text
 <workdir>/.rip/dependencies.toml
 <workdir>/.rip/{filename}.hash
-<workdir>/.rip/{filename}.invalidation
 <workdir>/.rip/job.log
 <workdir>/.rip/run.toml
 <workdir>/.rip/graph.dot

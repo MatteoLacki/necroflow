@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 
 import pytest
+import tomlkit
 
 from necroflow import Pipeline, DAG, Node
 from necroflow.executor import run
@@ -356,15 +357,56 @@ def test_nodetype_invalidator_missing_metadata_reruns_call(tmp_path):
     P.finish()
     dag.require(P.sinks())
     dag.run()
-    token_file = P.out.path.parent / ".rip" / (P.out.path.name + ".invalidation")
-    assert token_file.exists()
-    token_file.unlink()
+    dependencies = P.out.rule_call.dependencies_file
+    record = tomlkit.parse(dependencies.read_text())
+    assert record["invalidators"] == {"out": _sha256_file(P.out.path)}
+    del record["invalidators"]
+    dependencies.write_text(tomlkit.dumps(record))
     mtime_before = P.out.path.stat().st_mtime
 
     time.sleep(0.05)
     dag.run()
 
     assert P.out.path.stat().st_mtime > mtime_before
+
+
+def test_invalidator_switched_off_and_on_does_not_trust_an_old_token(tmp_path):
+    """A run without the invalidator forgets its token instead of keeping it.
+
+    Built with tool A (token A), rebuilt without the invalidator on tool B,
+    then checked again on tool A: the output came from B, so it must rerun.
+    """
+    tool = {"build": "A"}
+    count = tmp_path / "count.txt"
+    count.write_text("0")
+
+    class Toggled(Node):
+        filename = "toggled.txt"
+        invalidator = staticmethod(lambda node: tool["build"])
+
+    rule = Command._create(
+        "make_toggled",
+        Inputs(count=str),
+        Outputs(out=Toggled),
+        "n=$(cat {count}); echo $((n + 1)) > {count}; echo built > {out}",
+    )
+    dag = DAG(outdir=tmp_path)
+    P = Pipeline(dag)
+    P.out = rule(P, count=str(count))
+    P.finish()
+    dag.require(P.sinks())
+    key = P.out.rule_call.relative_path
+
+    run(dag)
+    checker = Toggled.invalidator
+    Toggled.invalidator = None
+    tool["build"] = "B"
+    run(dag, forced_stale_call_keys={key})
+    Toggled.invalidator = checker
+    tool["build"] = "A"
+    run(dag)
+
+    assert count.read_text().strip() == "3"
 
 
 def test_nodetype_invalidator_must_return_string_token(tmp_path):

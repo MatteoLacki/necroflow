@@ -181,7 +181,7 @@ Persistent state that changes outside the DAG does not belong in a node workdir:
 
 ## Node invalidators
 
-`Node.invalidator` is optional and defaults to `None`. When set, it is a callable receiving the concrete `Node` and returning a stable `str` token. Necroflow stores the token at `.rip/{filename}.invalidation` after a successful run. During classification, an existing output with a missing or changed token is marked `STALE`; callback exceptions fail fast. The token does not participate in the node fingerprint.
+`Node.invalidator` is optional and defaults to `None`. When set, it is a callable receiving the concrete `Node` and returning a stable `str` token. Necroflow records the token by output name in the `[invalidators]` table of `.rip/dependencies.toml` after a successful run; a run without the invalidator records none, so an old token never vouches for bytes it did not see. During classification, an existing output with a missing or changed token is marked `STALE`; callback exceptions fail fast. The token does not participate in the node fingerprint.
 
 ## Path limit checks
 

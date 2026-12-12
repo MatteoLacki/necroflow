@@ -24,7 +24,7 @@ This document condenses the manuscript arguments into a review-oriented outline.
 
 ## 4. Lineage-Derived Output Paths and Cache Identity
 
-- Each generated output path incorporates rule identity, normalized parameter values, input identities, and output name through a fingerprint. (`sec:design:paths`)
+- Each generated output path is `<rule>/<provenance hash>/<filename>`; the provenance hash covers rule name, location, normalized parameter values, and input identities, but not output variable names or the rule's implementation. (`sec:design:paths`)
 - The output path is therefore a representation of the computation lineage, not a manually curated naming convention. (`sec:design:paths`)
 - Identical logical work converges on the same cache location; a changed implementation, parameter, or upstream lineage receives a different location. (`sec:design:paths`)
 - The directory layout keeps distinct logical computations separate even when their human-readable filenames coincide. (`sec:design:paths`)
@@ -33,7 +33,7 @@ This document condenses the manuscript arguments into a review-oriented outline.
 
 - Conventional workflow layouts often encode sample identity, tool choice, parameters, branch, and step in filenames or wildcard patterns. (`sec:development-effort`, `sec:massimo-side-by-side`)
 - As choices multiply, authors must design and maintain an ever larger path taxonomy, while also preventing collisions and handling path-length limits. (`sec:development-effort`, `sec:path-combinatorics-example`)
-- Necroflow moves this bookkeeping into the fingerprinted cache layout, so source code describes computations rather than output-path algebra. (`sec:design:paths`, `sec:path-combinatorics-example`)
+- Necroflow moves this bookkeeping into the hash-addressed cache layout, so source code describes computations rather than output-path algebra. (`sec:design:paths`, `sec:path-combinatorics-example`)
 - This is an authoring and provenance argument, not a claim that explicit paths are impossible in other frameworks. (`sec:massimo-side-by-side`, `sec:discussion`)
 
 ## 6. Longer Pipelines Are an Advantage When Decomposed
@@ -60,13 +60,13 @@ This document condenses the manuscript arguments into a review-oriented outline.
 ## 9. Staleness Detection
 
 - Cached outputs must not merely exist; they must still correspond to their recorded inputs and implementation. (`sec:design:stale`)
-- Necroflow supports modification-time checks and stronger content-hash checks (pluggable; BLAKE3 by default). (`sec:design:stale`, `sec:impl:cli`)
+- Staleness uses content hashes (pluggable; BLAKE3 by default, SHA-256 built in); a stored digest is reused while the output's stat signature (size, mtime, ctime, inode) is unchanged. (`sec:design:stale`, `sec:impl:cli`)
 - Strong checking is presented as a correctness option for situations where timestamps alone are insufficient, with an explicit cost tradeoff. (`sec:design:stale`)
 - Staleness state is connected to the output-local lineage record so it can be inspected and explained. (`sec:design:stale`, `sec:design:prov`)
 
 ## 10. Output-Local Provenance
 
-- Each output is accompanied by local metadata recording its rule, parameters, inputs, command or implementation information, and execution state. (`sec:design:prov`)
+- Each output is accompanied by local metadata recording its rule, parameters, inputs, command or implementation information, consumed input hashes, run timing, and logs. (`sec:design:prov`)
 - Provenance travels with the artifact location rather than living only in a central run database. (`sec:design:prov`)
 - The manuscript argues that this makes later inspection, sharing, and debugging more direct. (`sec:design:prov`, `sec:discussion`)
 - Output-local provenance also provides the substrate for commands that explain why an output is current or stale. (`sec:design:prov`, `sec:impl:cli`)
@@ -87,9 +87,9 @@ This document condenses the manuscript arguments into a review-oriented outline.
 
 ## 13. Crash Recovery and State
 
-- Execution state is stored under `.rip`, separate from cached outputs and their provenance. (`sec:impl:statedb`)
-- This state supports resuming work, tracking failures, and cleaning partial execution products. (`sec:impl:statedb`, `sec:impl:executor`)
-- Separating ephemeral execution state from artifact provenance helps preserve the latter as a durable local record. (`sec:impl:statedb`, `sec:design:prov`)
+- There is no separate execution-state store: `.rip/dependencies.toml` is deleted when a call starts and written last on success, so its presence marks a completed call. (`sec:impl:statedb`)
+- An interrupted or failed call is left without `dependencies.toml` and is rerun in place on the next run. (`sec:impl:statedb`, `sec:impl:executor`)
+- The commit record doubles as the provenance record, so crash recovery and provenance cannot disagree. (`sec:impl:statedb`, `sec:design:prov`)
 
 ## 14. One Job Description and Configuration Grids
 

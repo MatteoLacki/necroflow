@@ -139,7 +139,7 @@ one that answers wins:
 
 ## Custom invalidation
 
-A `Node` may define an optional `invalidator` callback next to `filename`. The callback receives the concrete `Node` and must return a stable string token. Necroflow stores that token in `.rip/{filename}.invalidation` after a successful run and marks the node `STALE` if the token is missing or changes later.
+A `Node` may define an optional `invalidator` callback next to `filename`. The callback receives the concrete `Node` and must return a stable string token. Necroflow records that token by output name in the `[invalidators]` table of `.rip/dependencies.toml` after a successful run and marks the node `STALE` if the token is missing or changes later. A run without the invalidator records no token, so switching it off and on again reruns the call rather than trusting a token from before.
 
 ```python
 import hashlib

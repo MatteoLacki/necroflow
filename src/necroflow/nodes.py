@@ -71,11 +71,6 @@ class Node:
         """Stat signature of this output taken when `hash_file` was written."""
         return self.rule_call.metadata_dir / f"{self.path.name}.stat"
 
-    @property
-    def invalidation_file(self) -> Path:
-        """Invalidator token recorded when this output was produced."""
-        return self.rule_call.metadata_dir / f"{self.path.name}.invalidation"
-
     def invalidation_token(self) -> str | None:
         """Return the Node invalidator's current token, or None without one."""
         invalidator = type(self).invalidator

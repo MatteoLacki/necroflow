@@ -871,7 +871,7 @@ One submission runs one complete RuleCall. Before each attempt, `RuleCall.valida
 
 ## 14. Writing results commits the cache state
 
-After provisional success, executor validates all co-outputs and writes the ancestor graph, run stats, output hashes, invalidator tokens, and last the dependency metadata (including the call's recipe). Each parent metadata entry stores the tagged content hash consumed by this call.
+After provisional success, executor validates all co-outputs and writes the ancestor graph, run stats, output hashes, and last the dependency metadata (including the call's recipe and invalidator tokens). Each parent metadata entry stores the tagged content hash consumed by this call.
 
 For example, after running a rule `upper(text: Text)` fed by `make_text(word="hello")`
 (hashes and node-store paths shortened):
@@ -923,7 +923,7 @@ template = "tr a-z A-Z < {text} > {up}"
 realized = "tr a-z A-Z < …/make_text/0ab0e676…/text.txt > …/upper/3181b2ab…/upper.txt"
 ```
 
-Outputs of a Node type with an `invalidator` also get their token stored in `.rip/`.
+Outputs of a Node type with an `invalidator` also get their token stored in the `[invalidators]` table of `dependencies.toml`, keyed by output name.
 
 Before running anything, the plan compares each call's recipe with the one recorded there. A different recipe makes the call STALE with reason `recipe_changed`; it reruns in its existing provenance folder after its old outputs are deleted, and the log notes that the structure of the call changed.
 

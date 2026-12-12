@@ -417,10 +417,13 @@ class RuleCall:
             ) from exc
 
     def write_dependencies(self, hashes: OutputHashes | None = None) -> None:
-        """Persist output hashes and invalidators, then the commit record.
+        """Persist output hashes, then the commit record.
 
-        `dependencies.toml` (lineage, consumed parent hashes, recipe) is
-        written last: its presence is what marks the call as complete.
+        `dependencies.toml` (lineage, consumed parent hashes, recipe,
+        invalidator tokens) is written last: its presence is what marks the
+        call as complete. A token is recorded only for an output whose Node
+        has an invalidator during this run, so a token from an earlier run
+        never vouches for bytes it did not see.
         Hashing uses this call's own `threads` resource: the executor still
         holds those threads for the call while it is being completed. A parent
         rehashed here, e.g. after a hasher switch, gets its stored hash refreshed.
@@ -430,15 +433,16 @@ class RuleCall:
         threads = self.resources["threads"]
         consumed = [hashes.current(parent, threads) for parent in self.parents]
         self.metadata_dir.mkdir(parents=True, exist_ok=True)
-        record = tomlkit.dumps(self._dependency_record(consumed))
+        invalidators: dict[str, str] = {}
         for output in self.outputs:
             if not output.path.exists():
                 continue
             hashes.record(output, threads)
             token = output.invalidation_token()
             if token is not None:
-                output.invalidation_file.write_text(token)
-        self.dependencies_file.write_text(record)
+                invalidators[output.output_name] = token
+        record = self._dependency_record(consumed, invalidators)
+        self.dependencies_file.write_text(tomlkit.dumps(record))
 
     def recipe(self) -> dict[str, Any]:
         """Return what this call runs, as compared with the recipe in `.rip`.
@@ -486,6 +490,16 @@ class RuleCall:
             return None
         return recipe if isinstance(recipe, dict) else None
 
+    def read_invalidators(self) -> dict[str, str]:
+        """Return the invalidator tokens of the last successful run, by output name."""
+        try:
+            tokens = tomllib.loads(self.dependencies_file.read_text()).get(
+                "invalidators", {}
+            )
+        except Exception:
+            return {}
+        return tokens if isinstance(tokens, dict) else {}
+
     def read_dependencies(self) -> list[dict] | None:
         """Return recorded parent entries, or None when missing or malformed."""
         try:
@@ -498,7 +512,11 @@ class RuleCall:
             return None
         return parents
 
-    def _dependency_record(self, consumed: list[str | None]) -> dict[str, Any]:
+    def _dependency_record(
+        self,
+        consumed: list[str | None],
+        invalidators: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         """Return the `dependencies.toml` document for these consumed hashes."""
         config, null_paths = _encode_config(self._accumulated_config())
         data = {
@@ -524,6 +542,8 @@ class RuleCall:
             },
             "recipe": self.recipe(),
         }
+        if invalidators:
+            data["invalidators"] = invalidators
         if null_paths:
             data["config_null_paths"] = null_paths
         if self.input_values:

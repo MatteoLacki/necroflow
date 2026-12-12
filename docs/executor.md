@@ -134,7 +134,7 @@ After runner success, executor:
 1. validates every declared output;
 2. writes `graph.dot`;
 3. writes `run.toml`;
-4. writes output hashes and invalidator tokens, then `dependencies.toml` last;
+4. writes output hashes, then `dependencies.toml` (with invalidator tokens) last;
 5. records one `RuleCallExecution`;
 6. optionally cleans eligible parent calls;
 7. classifies the call's children.
@@ -148,7 +148,6 @@ Shared metadata:
   dependencies.toml
   <filename>.hash
   <filename>.stat
-  <filename>.invalidation
   graph.dot
   job.log
   run.toml
@@ -275,8 +274,8 @@ FIFO returns `[source]`. The executor checks resources, deletes
 `rule_call_runner(source, log_path)`.
 
 After runner success, the executor validates every declared output, writes the
-ancestor graph and `run.toml`, stores output hashes and invalidator tokens, writes
-`dependencies.toml` last, and records one `RuleCallExecution`.
+ancestor graph and `run.toml`, stores output hashes, writes
+`dependencies.toml` (with invalidator tokens) last, and records one `RuleCallExecution`.
 
 ### Newly available children
 

@@ -62,8 +62,8 @@ These have been true since the June refactors and are load-bearing design decisi
 - **Exit 0 with a missing declared output is a failure.** The executor checks `path.exists()`
   after every job.
 - **`.rip/` per-RuleCall metadata**: `dependencies.toml` (the commit record: lineage, recipe, mixed-input plain values,
-  and consumed immutable parent hashes), `{filename}.hash`, `job.log`, `run.toml` (call timings/size), `graph.dot`
-  (ancestor DAG in Graphviz DOT), `{filename}.invalidation` (Node invalidator token, when set).
+  consumed immutable parent hashes, and Node invalidator tokens when set), `{filename}.hash`, `job.log`, `run.toml` (call timings/size), `graph.dot`
+  (ancestor DAG in Graphviz DOT).
 - **Canonicalization is eager; labels are explicit.** Every `Pipeline(dag, ...)` references a
   shared DAG. A rule call fingerprints and interns its `RuleCall` immediately; equivalent calls
   return identical Node objects. Attribute/item assignment records qualified Pipeline-local labels.

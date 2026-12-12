@@ -132,12 +132,14 @@ def _recipe_reasons(call: RuleCall) -> list[Reason]:
 
 def _invalidator_reasons(call: RuleCall) -> list[Reason]:
     reasons: list[Reason] = []
+    recorded: dict[str, str] | None = None
     for output in call.outputs:
         token = output.invalidation_token()
         if token is None:
             continue
-        recorded = output.invalidation_file
-        if not recorded.exists() or recorded.read_text() != token:
+        if recorded is None:
+            recorded = call.read_invalidators()
+        if recorded.get(output.output_name) != token:
             reasons.append(
                 {
                     "kind": "invalidator_changed",
