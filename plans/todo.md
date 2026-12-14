@@ -10,17 +10,29 @@
 
 ## Command timeouts
 
-- [ ] Add a per-rule timeout with a pipeline-wide default (deferred until a real
-  hang needs it; `timeout N cmd` in the template is the workaround, see
-  `docs/executor.md`). Launch point: `runners.run_call` (`subprocess.run`, no
-  timeout). `runners.attempt` catches only `CalledProcessError`, so it would need
-  `TimeoutExpired`, plus an `Outcome` / report status for "timed out". Declare it
-  per rule next to resources on `Command`; add the default to `run()` and a CLI flag
-  in `_add_run_options`. Main catch: `subprocess.run(timeout=)` kills only the
-  direct child. Shell commands need `Popen(start_new_session=True)` + `os.killpg`
-  so grandchildren die too. Docker needs named containers and a `docker kill`,
-  since killing the `docker run` client leaves the container running. Open: should
-  a timeout retry under `repeat`?
+- [ ] Add `necroflow run --wrap [RULE] PREFIX`, meant for local development.
+  It wraps realized shell commands at launch, as `PREFIX <shell> -c '<command>'`,
+  e.g. `--wrap align 'timeout 600'`. Wrapping, not prepending, so pipes, `&&` and
+  redirects in templates fall under the prefix as a whole.
+  - Repeatable, but at most once per rule name: a second `--wrap` for the same
+    rule is an error.
+  - Bare form `--wrap PREFIX` applies to every rule. Open: does a rule-specific
+    `--wrap` replace the bare one, or nest inside it?
+  - Applied outside the recipe, so adding or removing a wrap never reruns a call
+    (unlike editing the template). Log the wrapped command in `job.log`.
+  - Free kill semantics: GNU `timeout` signals its whole process group, so
+    grandchildren of the shell die too (not with `--foreground`, and BusyBox may
+    differ).
+  - Docker rules: wrapping the host's `docker run` leaves the container running.
+    Either skip them with a warning, or wrap inside the container (the image must
+    provide `timeout`).
+  - Python materializers have no command: ignore, or reject a named wrap.
+  - Check first: how necroflow stops running commands on Ctrl-C. `timeout` moves
+    the command into its own process group, so the terminal's SIGINT may no longer
+    reach it.
+  - Touch points: `runners.run_call` (launch), `cli._add_run_options` (flag),
+    passing through `run()` to the runner. Unknown rule names should fail before
+    execution.
 
 ## Crash durability
 
