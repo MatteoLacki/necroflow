@@ -59,6 +59,17 @@ docker compose build      # or, from the repo root: make sage-image
 ./run.sh jobs/q99536_synthetic_100
 ```
 
+To skip the build, use the published orchestrator image instead:
+
+```
+export SAGE_RECAL_IMAGE=ghcr.io/matteolacki/necroflow-sage-recal@sha256:f0c387781f6cd1bd89c5871366bf9b9ba1e4e99aacadf961207fae84daf3cf8f
+docker pull "$SAGE_RECAL_IMAGE"
+./run.sh jobs/q99536_example
+```
+
+The Sage and helper images are pulled automatically on first use, from
+`ghcr.io/lazear/sage` and `ghcr.io/matteolacki/necroflow-sage-helpers`.
+
 Both run end to end and write into their own `jobs/<name>/outputs/`. Look under
 `outputs/run_sage/<provenance_hash>/` -- there are two provenance directories, one per `run_sage` call, each
 with its own `results.sage.tsv` etc. That's the reuse property made visible: same rule,

@@ -79,5 +79,5 @@ image = "ghcr.io/lazear/sage:v0.14.7@sha256:0fe4da131b2eaf84dfb39b976f415a58d22e
 platform = "linux/amd64"
 
 [images.helpers]
-image = "127.0.0.1:5000/necroflow-sage-helpers@sha256:bd3c6f681b26d8f3d6b9e02134c63fccb1ca117ce7836d4fb2d85adb6866d1f1"
+image = "ghcr.io/matteolacki/necroflow-sage-helpers@sha256:388fd18ce96ef35d55eaca18aece9bf5afd9f6040ad760918bf654c45e77f174"
 platform = "linux/amd64"
