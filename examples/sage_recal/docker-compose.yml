@@ -1,13 +1,27 @@
-# Bind-mount pattern modeled on midiaIDorg/midia_docker: the host's jobs/ folder is
-# exposed inside the container so outputs land back on the host, owned by you (not
-# root) -- run.sh passes -u $(id -u):$(id -g) the same way midia_docker's runcpu does.
+# Necroflow runs in this container and starts the Sage and helper images as sibling
+# containers through the host's Docker socket ("Docker-out-of-Docker").
+#
+# Necroflow bind-mounts each rule's inputs into those sibling containers by path, and
+# the host's Docker daemon reads those paths on the *host*. So this directory is
+# mounted at its identical host path (EXAMPLE_DIR, set by run.sh): every path
+# Necroflow sees in here is also valid on the host.
+#
+# run.sh passes -u $(id -u):$(id -g) and DOCKER_GID, so the orchestrator (and through
+# Docker's default --user={uid}:{gid}, every sibling container) writes files you own.
 services:
   sage_recal:
     build:
       context: ../..
       dockerfile: examples/sage_recal/Dockerfile
-    image: necroflow-sage-recal:local
+    image: ${SAGE_RECAL_IMAGE:-necroflow-sage-recal:local}
+    working_dir: ${EXAMPLE_DIR:?run via ./run.sh}
+    group_add:
+      - "${DOCKER_GID:?run via ./run.sh}"
+    environment:
+      HOME: /tmp
+      DOCKER_CONFIG: /tmp/.docker
     volumes:
-      - "./jobs:/work/jobs"
+      - "${EXAMPLE_DIR}:${EXAMPLE_DIR}"
+      - "/var/run/docker.sock:/var/run/docker.sock"
       - "/etc/passwd:/etc/passwd:ro"
       - "/etc/group:/etc/group:ro"

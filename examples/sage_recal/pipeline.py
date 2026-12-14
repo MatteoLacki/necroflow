@@ -1,6 +1,6 @@
 """Two-pass Sage recalibration example against generic (mzML/MGF) Sage.
 
-Ported from necroflowpaper's Example S4 ("reusing one rule within a pipeline"), which
+Ported from necroflowpaper's Example S2 ("reusing one rule within a pipeline"), which
 targeted necromerge2's timsTOF-specific Sage fork -- three intermediate objects (`pmsms`,
 `tof2mz`, a `precursors` mmappet table) instead of a plain spectra file. Generic upstream
 Sage (https://github.com/lazear/sage) reads mzML/MGF spectra directly, so this version
@@ -121,25 +121,25 @@ def raw_spectra(P: nf.Pipeline, path: str):
 
 # --- compute rules ---
 @nf.command
-def select_recalibration_spectra(spectra: SpectraFile, top_k: int):
+def select_recalibration_spectra(spectra: SpectraFile, top_k: int, env: nf.Docker):
     """Subset a spectra file to its top-K most intense precursors, for mass-error
     estimation on a fast first pass."""
     subset = nf.outputs(RecalibrationSpectraSubset)
     nf.shell(
-        "python scripts/select_top_precursors.py {spectra} --top-k {top_k} -o "
-        "{subset}"
+        "{env}:python /opt/sage-recal/scripts/select_top_precursors.py {spectra} "
+        "--top-k {top_k} -o {subset}"
     )
     return subset
 
 
 @nf.command
-def run_sage(spectra: SpectraFile, fasta: Fasta, config: SageConfig):
+def run_sage(spectra: SpectraFile, fasta: Fasta, config: SageConfig, env: nf.Docker):
     results_json = nf.outputs(SageResultsJson)
     results_pin = nf.outputs(SageResultsPin)
     results_tsv = nf.outputs(SageResultsTsv)
     matched_fragments = nf.outputs(SageMatchedFragments)
     nf.shell(
-        "sage {config} -f {fasta} --write-pin --annotate-matches -o {workdir} "
+        "{env}:sage {config} -f {fasta} --write-pin --annotate-matches -o {workdir} "
         "{spectra} && test -f {results_json} && test -f {results_pin} && test "
         "-f {results_tsv} && test -f {matched_fragments}"
     )
@@ -151,6 +151,7 @@ def recalibrate_spectra(
     results_tsv: SageResultsTsv,
     spectra: SpectraFile,
     fdr: float,
+    env: nf.Docker,
     q_column: str = "peptide_q",
 ):
     """Fit a ppm offset from confident first-pass PSMs, derive narrower
@@ -175,9 +176,9 @@ def recalibrate_spectra(
     tolerance = nf.outputs(RecalibrationTolerance)
     recalibrated_spectra = nf.outputs(RecalibratedSpectra)
     nf.shell(
-        "python scripts/fit_recalibration.py {results_tsv} --fdr {fdr} "
-        "--q-column {q_column} -o {tolerance} && python "
-        "scripts/recalibrate_spectra.py {spectra} {tolerance} -o "
+        "{env}:python /opt/sage-recal/scripts/fit_recalibration.py {results_tsv} "
+        "--fdr {fdr} --q-column {q_column} -o {tolerance} && python "
+        "/opt/sage-recal/scripts/recalibrate_spectra.py {spectra} {tolerance} -o "
         "{recalibrated_spectra}"
     )
     return tolerance, recalibrated_spectra
@@ -185,6 +186,8 @@ def recalibrate_spectra(
 
 @nf.command
 def update_sage_config(sage_config: SageConfig, tolerance: RecalibrationTolerance):
+    """Runs on the host (here: inside the orchestrator container), because it needs
+    necroflow's own `config_set` tool rather than anything in the Sage/helper images."""
     recalibrated_sage_config = nf.outputs(SageConfig)
     nf.shell(
         "python -m necroflow.tools.config_set {sage_config} "
@@ -217,6 +220,8 @@ def recalibrated_sage_search(P: nf.Pipeline, config: dict) -> None:
     than a naive, uncorrected search with the wide production default -- recalibration
     made things worse, because the calibration sample never saw the full error range
     to correct for. A wide calibration-only tolerance fixes that."""
+    sage = nf.Docker(**config["images"]["sage"])
+    helpers = nf.Docker(**config["images"]["helpers"])
     P.spectra = raw_spectra(P, config["spectra_path"])
     P.fasta = nf.symlink(Fasta, config["fasta_path"])
     P.sage_config = nf.text_file(
@@ -232,10 +237,10 @@ def recalibrated_sage_search(P: nf.Pipeline, config: dict) -> None:
 
     # First search: top-K subset, wide exploratory tolerance, for mass-error estimation.
     P.recal_subset = select_recalibration_spectra(
-        P.spectra, top_k=config["recal_top_k"]
+        P.spectra, top_k=config["recal_top_k"], env=helpers
     )
     P.recal_json, P.recal_pin, P.recal_tsv, P.recal_fragments = run_sage(
-        P.recal_subset, P.fasta, P.calibration_sage_config
+        P.recal_subset, P.fasta, P.calibration_sage_config, env=sage
     )
 
     # Recalibrate: fit tolerances AND correct the full spectra file's m/z from the
@@ -244,14 +249,30 @@ def recalibrated_sage_search(P: nf.Pipeline, config: dict) -> None:
         P.recal_tsv,
         P.spectra,
         fdr=config["fdr"],
+        env=helpers,
         q_column=config.get("recal_q_column", "peptide_q"),
     )
     P.recalibrated_config = update_sage_config(P.sage_config, P.tolerance)
 
     # Second search: full, m/z-corrected spectra file, recalibrated tolerances.
     P.json, P.pin, P.tsv, P.fragments = run_sage(
-        P.recalibrated_spectra, P.fasta, P.recalibrated_config
+        P.recalibrated_spectra, P.fasta, P.recalibrated_config, env=sage
     )
+
+
+# Same values as the [images.*] tables in jobs/*/job.toml. Sage is upstream's own
+# published image (lazear/sage, MIT); helpers is built from Dockerfile.helpers.
+IMAGES = {
+    "sage": {
+        "image": "ghcr.io/lazear/sage:v0.14.7@sha256:"
+        "0fe4da131b2eaf84dfb39b976f415a58d22e81ea7b1ac2f7a3a2916e1b78f302",
+        "platform": "linux/amd64",
+    },
+    "helpers": {
+        "image": "127.0.0.1:5000/necroflow-sage-helpers@sha256:bd3c6f681b26d8f3d6b9e02134c63fccb1ca117ce7836d4fb2d85adb6866d1f1",
+        "platform": "linux/amd64",
+    },
+}
 
 
 def example_config(**overrides) -> dict:
@@ -271,6 +292,7 @@ def example_config(**overrides) -> dict:
     below) for a bundled example where the tolerance actually narrows to a real,
     searchable window."""
     values = {
+        "images": IMAGES,
         "spectra_path": "jobs/q99536_example/spectra.mzml",
         "fasta_path": "jobs/q99536_example/fasta.fasta",
         "recal_top_k": 1,
@@ -338,6 +360,7 @@ def synthetic_100_config(**overrides) -> dict:
     versus not recalibrating at all -- narrowing a window that already covered
     everything can only exclude borderline hits, never gain any.)"""
     values = {
+        "images": IMAGES,
         "spectra_path": "jobs/q99536_synthetic_100/spectra.mgf",
         "fasta_path": "jobs/q99536_example/fasta.fasta",
         "recal_top_k": 40,

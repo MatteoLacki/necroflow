@@ -1,6 +1,6 @@
 # Two-pass Sage recalibration
 
-Runnable counterpart to necroflowpaper's Example S4 ("reusing one rule within a
+Runnable counterpart to necroflowpaper's Example S2 ("reusing one rule within a
 pipeline"), ported from a timsTOF-specific Sage fork to generic
 [Sage](https://github.com/lazear/sage) reading mzML/MGF directly. `run_sage` is called
 twice with different lineage -- a fast first pass on a subset of spectra estimates mass
@@ -8,53 +8,53 @@ error, then a second pass re-runs the full, m/z-corrected spectra file with reca
 tolerances -- so each call gets its own independently cached output directory
 (`necroflow`'s reuse property). See `pipeline.py` for the rule/pipeline definitions.
 
+It is also the paper's container example (Section 2.5): every computational rule runs in
+its own digest-pinned image, selected by an `nf.Docker` input and a `{env}:` command
+prefix.
+
+## Architecture
+
+Three images, one per concern:
+
+| Image | Runs | Source |
+|---|---|---|
+| orchestrator (`necroflow-sage-recal:local`) | Necroflow itself, plus `update_sage_config` | `Dockerfile` (Necroflow from this checkout + Docker CLI) |
+| `ghcr.io/lazear/sage:v0.14.7@sha256:0fe4…` | both `run_sage` calls | Sage's own published image, pinned by digest |
+| helpers (`[images.helpers]` in `job.toml`) | `select_recalibration_spectra`, `recalibrate_spectra` | `Dockerfile.helpers` (scripts + pinned pyteomics/pandas/numpy) |
+
+`run.sh` starts the orchestrator with the host's Docker socket mounted, so Necroflow
+launches the Sage and helper containers as *siblings* on the host daemon
+("Docker-out-of-Docker"). Necroflow bind-mounts each rule's inputs into those containers
+by path, and the host daemon reads those paths on the host, so `docker-compose.yml`
+mounts this directory at its **identical host path**. Paths therefore agree everywhere
+and no rule needs translating.
+
+`update_sage_config` is the one rule left on the "host": it needs Necroflow's own
+`config_set` tool, which only the orchestrator image has.
+
+Without the orchestrator, the same pipeline runs from a plain host install too
+(`necroflow jobs/<name>/job.toml --nodes-dir ... --results-dir ...` with Docker on PATH):
+the containerised rules are identical either way.
+
 ## Prerequisites
 
-Docker only. No local Sage, Rust, or Python environment needed -- everything runs inside
-the image built from `Dockerfile` (a pinned, checksum-verified Sage release binary +
-pyteomics/psims/pandas/numpy + Necroflow from this checkout).
+- An x86-64 (`linux/amd64`) machine: the example is built and tested for amd64 only, and
+  every `[images.*]` table in `job.toml` says `platform = "linux/amd64"`. On ARM, Docker
+  would have to emulate amd64, which is slow and untested.
+- Linux Docker with its daemon socket at `/var/run/docker.sock`. Docker Desktop
+  (macOS/Windows) and rootless Docker put the socket elsewhere and share host paths
+  differently; they are untested.
+- Network access on the first run, to pull the Sage and helper images (`--pull=missing`;
+  cached nodes never start a container or pull an image).
 
-```
-docker run hello-world   # sanity check your Docker install works
-```
-
-## Separate helper image
-
-From the repository root, build the Python runtime helpers and bundled fixtures:
-
-```bash
-make sage-helpers-image
-# Optional image name/tag, suitable for a Docker Hub repository:
-make sage-helpers-image SAGE_HELPERS_IMAGE=YOUR_NAMESPACE/sage-recal-helpers:0.1.0
-```
-
-This builds locally. The image contains `select_top_precursors.py`,
-`fit_recalibration.py`, `recalibrate_spectra.py`, their shared reader, both jobs'
-input fixtures and TOML files under `/opt/sage-recal`. Python's base image is
-pinned by digest; runtime dependencies are pinned in `requirements-helpers.txt`.
-`/opt/sage-recal/SHA256SUMS` records script and fixture checksums.
-
-Necroflow and Sage run separately; neither is installed in this helper image.
-The existing pipeline still uses the complete demo image described below.
-The synthetic spectra are bundled, so running helpers requires no Koina access.
-
-For example, select 40 spectra from the bundled synthetic fixture:
-
-```bash
-mkdir -p /tmp/sage-recal-output
-docker run --rm --network none --user "$(id -u):$(id -g)" \
-  -v /tmp/sage-recal-output:/output necroflow-sage-helpers:local \
-  python /opt/sage-recal/scripts/select_top_precursors.py \
-  /opt/sage-recal/jobs/q99536_synthetic_100/spectra.mgf \
-  --top-k 40 -o /output/subset.mgf
-```
-
-Use absolute script paths when overriding the container's working directory.
+**Security note:** mounting the Docker socket gives the orchestrator container
+root-equivalent control of the host's Docker daemon. That is inherent to
+Docker-out-of-Docker; run it only with images you trust.
 
 ## Quick start
 
 ```
-docker compose build
+docker compose build      # or, from the repo root: make sage-image
 ./run.sh jobs/q99536_example
 ./run.sh jobs/q99536_synthetic_100
 ```
@@ -68,7 +68,7 @@ Two bundled jobs, because one real dataset can't show both things at once:
 
 - **`jobs/q99536_example/`** -- Sage's own single-spectrum CI fixture
   (`tests/Q99536.fasta` + `tests/LQSRPAAPPAPGPGQLTLR.mzML` from `lazear/sage`, pinned to
-  the same release tag as the Docker image): real, public, and guaranteed to produce one
+  the same release tag as the Sage image): real, public, and guaranteed to produce one
   real PSM in the first pass. But one confident PSM gives the recalibration step nothing
   to derive a tolerance *width* from, so the second pass's window is degenerate and
   finds zero PSMs. That's expected here, not a bug -- this fixture demonstrates the
@@ -93,7 +93,9 @@ Two bundled jobs, because one real dataset can't show both things at once:
 
 ## Reproduce on your own data
 
-Create a new folder under `jobs/` containing three files:
+Create a new folder under `jobs/` containing three files. Your files must live inside
+this directory (copies or hard links, not symlinks pointing elsewhere): only this
+directory is mounted into the containers.
 
 ```
 jobs/<your_job_name>/
@@ -110,14 +112,16 @@ Then run:
 ```
 
 Outputs land in `jobs/<your_job_name>/outputs/`, owned by your user (not root) --
-`run.sh` runs the container as your uid/gid, the same way
-[midia_docker](https://github.com/midiaIDorg/midia_docker) does.
+`run.sh` runs the orchestrator as your uid/gid, the same way
+[midia_docker](https://github.com/midiaIDorg/midia_docker) does, and Necroflow starts
+every sibling container with that same uid/gid (`Docker`'s default
+`--user={uid}:{gid}`).
 
 ### `job.toml` schema
 
 - `.pipeline` -- always `"pipeline.py:recalibrated_sage_search"`.
-- `spectra_path`, `fasta_path` -- paths to your two input files, resolved relative to
-  this directory (i.e. `examples/sage_recal/` inside the container).
+- `spectra_path`, `fasta_path` -- paths to your two input files, relative to this
+  directory (`examples/sage_recal/`).
 - `recal_top_k` -- how many of the most intense precursors to search in the fast first
   (calibration) pass. For real datasets, a few hundred to a few thousand is typical --
   enough confident PSMs to fit a stable tolerance, far fewer than the full run.
@@ -133,6 +137,9 @@ Outputs land in `jobs/<your_job_name>/outputs/`, owned by your user (not root) -
   separate from `[sage.precursor_tol]`/`[sage.fragment_tol]` below. See "How
   recalibration actually works here" for why reusing the narrow production tolerance
   for calibration silently caps how much recalibration can ever help.
+- `[images.sage]`/`[images.helpers]` -- `image` (must be pinned by `@sha256:` digest)
+  and `platform`. These enter provenance: changing an image gives every downstream node
+  a new path, and switching back reuses the earlier results.
 - `[sage.*]` -- Sage's own JSON config fields, written straight through
   (`database.fasta` gets overridden by `-f`/the resolved `fasta_path` at run time, so its
   value in `job.toml` doesn't matter). See
@@ -174,9 +181,14 @@ about it in the abstract:
 
 ## Provenance / reproducibility
 
-- Sage version: pinned in `Dockerfile` (`SAGE_VERSION`/`SAGE_SHA256` build args) to a
-  specific GitHub release asset, checksum-verified at build time. Sage itself has no
-  Zenodo DOI -- cite it via `10.1021/acs.jproteome.3c00486` (its `CITATION.cff`).
+- Sage version: upstream's own published image `ghcr.io/lazear/sage:v0.14.7`, pinned by
+  digest in `jobs/*/job.toml` (Sage is MIT-licensed; we do not re-host it). Its binary
+  reports `sage 0.14.6` for `--version` despite the v0.14.7 tag; that string comes from
+  upstream. Sage itself has no Zenodo DOI -- cite it via `10.1021/acs.jproteome.3c00486`
+  (its `CITATION.cff`).
+- Helpers image: built from `Dockerfile.helpers` (digest-pinned Python base, runtime
+  dependencies pinned in `requirements-helpers.txt`, script and fixture checksums in
+  `/opt/sage-recal/SHA256SUMS`) and published with `make sage-images-push`.
 - necroflow version: currently built from **local source** (see `docker-compose.yml`'s
   `build.context: ../..` and the comment at the top of `Dockerfile`), not the PyPI
   release archived for this repo -- this example's `spectra: MzMlSpectra | MgfSpectra`
@@ -186,8 +198,8 @@ about it in the abstract:
   a released version yet. Once a release including that fix ships, this should revert
   to `pip install necroflow==X.Y.Z` and the build context back to `.` (see
   `necroflowpaper/submission.mk`, `CITATION.cff` for how releases get archived).
-- `jobs/q99536_example/`: `lazear/sage`'s own CI fixture, at the same pinned release tag
-  as the Sage binary -- one version pin covers both.
+- `jobs/q99536_example/`: `lazear/sage`'s own CI fixture, at the same release tag as the
+  Sage image -- one version pin covers both.
 - `jobs/q99536_synthetic_100/`: generated by `generate_synthetic_data.py` from the same
   bundled Q99536 protein, deterministically (fixed seed), using fragment ion predictions
   from a model served by [Koina](https://koina.wilhelmlab.org) -- a plain HTTP inference
@@ -197,7 +209,7 @@ about it in the abstract:
   - Gessulat et al. (2019) "Prosit: proteome-wide prediction of peptide tandem mass
     spectra by deep learning." *Nature Methods* 16, 509-518.
     <https://doi.org/10.1038/s41592-019-0426-7>
-- The built image itself (not just its recipe) is archived separately for long-term
-  reproducibility -- see `make sage-image-archive` in `necroflow/Makefile` -- since a
-  Dockerfile alone still depends on the upstream GitHub release asset surviving at
-  rebuild time, while the archived image tarball doesn't.
+- The images themselves (not just their recipes) are archived for long-term
+  reproducibility -- `make sage-image-archive` in `necroflow/Makefile` saves the
+  orchestrator, the helpers and the pinned upstream Sage image into one tarball with a
+  checksum, so the example survives either registry disappearing.

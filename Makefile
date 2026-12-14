@@ -7,11 +7,11 @@ PYRIGHT ?= .venv/bin/pyright
 TWINE ?= .venv/bin/twine
 DIST_FILES = dist/*
 SAGE_RECAL_DIR = examples/sage_recal
-SAGE_VERSION ?= v0.14.7
-SAGE_SHA256 ?= e3dc6b41015cb167574f6c82525b75e946c094f30bd700271b05c051c30cbe8a
-SAGE_IMAGE = necroflow-sage-recal:$(SAGE_VERSION)
-SAGE_IMAGE_ARCHIVE = dist/necroflow-sage-recal-$(SAGE_VERSION).tar.gz
+SAGE_IMAGE ?= necroflow-sage-recal:local
 SAGE_HELPERS_IMAGE ?= necroflow-sage-helpers:local
+SAGE_REGISTRY ?= ghcr.io/matteolacki
+SAGE_UPSTREAM_IMAGE = ghcr.io/lazear/sage:v0.14.7@sha256:0fe4da131b2eaf84dfb39b976f415a58d22e81ea7b1ac2f7a3a2916e1b78f302
+SAGE_IMAGE_ARCHIVE = dist/necroflow-sage-recal-images.tar.gz
 PYDRA_EXAMPLE_DIR = examples/pydra_canonical
 PYDRA_VENV = $(PYDRA_EXAMPLE_DIR)/.venv
 PYDRA_PYTHON_VERSION ?= 3.12
@@ -24,7 +24,7 @@ CURRENT_VERSION = $(shell PYTHONPATH=src $(PYTHON) -c 'import necroflow; print(n
 RELEASE_VERSION = $(if $(REQUESTED_VERSION),$(REQUESTED_VERSION),$(CURRENT_VERSION))
 TAG ?= v$(RELEASE_VERSION)
 
-.PHONY: all venv test typecheck example pdb-example clean-example clean-dist bump-version maybe-bump-version build check-dist upload_test_pypi upload_pypi release_test_pypi release_pypi tag-release sage-image sage-image-archive sage-helpers-image
+.PHONY: all venv test typecheck example pdb-example clean-example clean-dist bump-version maybe-bump-version build check-dist upload_test_pypi upload_pypi release_test_pypi release_pypi tag-release sage-image sage-image-archive sage-helpers-image sage-images-push
 .PHONY: pydra-venv pydra-compile pydra-example pydra-splitter-example pydra-test
 .PHONY: preview-readme
 
@@ -99,24 +99,28 @@ clean-example:
 sage-helpers-image:
 	docker build -f $(SAGE_RECAL_DIR)/Dockerfile.helpers -t $(SAGE_HELPERS_IMAGE) .
 
-# Builds the examples/sage_recal Docker image, pinned to a checksum-verified Sage
-# release binary (see examples/sage_recal/Dockerfile, README.md's "Provenance" section).
-# Bumping SAGE_VERSION without also updating SAGE_SHA256 fails the build closed (the
-# checksum check in the Dockerfile won't match) rather than silently trusting an
-# unverified binary.
+# Orchestrator image for examples/sage_recal: Necroflow + Docker CLI only. Sage and the
+# helpers run in their own digest-pinned images (see the example's README.md).
 sage-image:
-	docker build \
-		--build-arg SAGE_VERSION=$(SAGE_VERSION) \
-		--build-arg SAGE_SHA256=$(SAGE_SHA256) \
-		-t $(SAGE_IMAGE) \
-		$(SAGE_RECAL_DIR)
+	docker build -f $(SAGE_RECAL_DIR)/Dockerfile -t $(SAGE_IMAGE) .
 
-# Archives the built image for Zenodo, the same way necroflowpaper/submission.mk
-# archives the source tarball (checksum alongside, ready to attach as a deposition
-# file) -- durable against the upstream GitHub release asset later disappearing.
-sage-image-archive: sage-image
+# Pushes both example images to $(SAGE_REGISTRY) (needs `docker login ghcr.io` with a
+# token carrying write:packages) and prints the helpers digest for jobs/*/job.toml.
+sage-images-push: sage-image sage-helpers-image
+	docker tag $(SAGE_HELPERS_IMAGE) $(SAGE_REGISTRY)/necroflow-sage-helpers:latest
+	docker tag $(SAGE_IMAGE) $(SAGE_REGISTRY)/necroflow-sage-recal:latest
+	docker push $(SAGE_REGISTRY)/necroflow-sage-helpers:latest
+	docker push $(SAGE_REGISTRY)/necroflow-sage-recal:latest
+	@echo "helpers image for jobs/*/job.toml [images.helpers]:"
+	@docker image inspect --format '{{join .RepoDigests "\n"}}' \
+		$(SAGE_REGISTRY)/necroflow-sage-helpers:latest | grep '^$(SAGE_REGISTRY)/'
+
+# Archives the example's three images (ours plus upstream Sage) for Zenodo, checksum
+# alongside: durable against registries or upstream images later disappearing.
+sage-image-archive: sage-image sage-helpers-image
 	mkdir -p dist
-	docker save $(SAGE_IMAGE) | gzip > $(SAGE_IMAGE_ARCHIVE)
+	docker pull --platform linux/amd64 $(SAGE_UPSTREAM_IMAGE)
+	docker save $(SAGE_IMAGE) $(SAGE_HELPERS_IMAGE) $(SAGE_UPSTREAM_IMAGE) | gzip > $(SAGE_IMAGE_ARCHIVE)
 	sha256sum $(SAGE_IMAGE_ARCHIVE) > $(SAGE_IMAGE_ARCHIVE).sha256
 
 test: venv

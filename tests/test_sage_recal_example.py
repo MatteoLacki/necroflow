@@ -93,6 +93,33 @@ def test_second_pass_depends_transitively_on_first_pass():
     assert pipeline.spectra in pipeline.tolerance.parents
 
 
+def test_sage_and_helpers_run_in_their_own_images():
+    # Sage and the Python helpers each run in a digest-pinned image; only
+    # update_sage_config (it needs necroflow's own config_set tool) stays on the host,
+    # which for the Docker quick start means inside the orchestrator container.
+    example = _load_example()
+    config = example.example_config()
+    pipeline = Pipeline(DAG("/results"))
+    example.recalibrated_sage_search(pipeline, config)
+
+    images = config["images"]
+    sage, helpers = (images[name]["image"] for name in ("sage", "helpers"))
+    assert pipeline.recal_subset.rule_call.container["image"] == helpers
+    assert pipeline.recal_tsv.rule_call.container["image"] == sage
+    assert pipeline.tolerance.rule_call.container["image"] == helpers
+    assert pipeline.tsv.rule_call.container["image"] == sage
+    assert pipeline.recalibrated_config.rule_call.container is None
+
+
+def test_bundled_job_tomls_pin_the_same_images_as_the_python_configs():
+    import tomllib
+
+    example = _load_example()
+    for name in ("q99536_example", "q99536_synthetic_100"):
+        job = tomllib.loads((EXAMPLE.parent / "jobs" / name / "job.toml").read_text())
+        assert job["images"] == example.IMAGES
+
+
 def test_example_config_matches_bundled_fixture_paths():
     example = _load_example()
     config = example.example_config()
