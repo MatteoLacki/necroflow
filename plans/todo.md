@@ -8,6 +8,20 @@
   explicitly and name the cumulative duration clearly. Verify with overlapping
   calls so parallel runtime is not counted twice as wall time.
 
+## Command timeouts
+
+- [ ] Add a per-rule timeout with a pipeline-wide default (deferred until a real
+  hang needs it; `timeout N cmd` in the template is the workaround, see
+  `docs/executor.md`). Launch point: `runners.run_call` (`subprocess.run`, no
+  timeout). `runners.attempt` catches only `CalledProcessError`, so it would need
+  `TimeoutExpired`, plus an `Outcome` / report status for "timed out". Declare it
+  per rule next to resources on `Command`; add the default to `run()` and a CLI flag
+  in `_add_run_options`. Main catch: `subprocess.run(timeout=)` kills only the
+  direct child. Shell commands need `Popen(start_new_session=True)` + `os.killpg`
+  so grandchildren die too. Docker needs named containers and a `docker kill`,
+  since killing the `docker run` client leaves the container running. Open: should
+  a timeout retry under `repeat`?
+
 ## Crash durability
 
 - [ ] Make the commit record durable across power loss or a kernel crash.

@@ -127,6 +127,8 @@ When the realized command selects a `Docker` input (see [Docker execution](rules
 
 `repeat=N` permits at most N command attempts within one scheduler submission. Only `subprocess.CalledProcessError` retries. Materializer errors, missing outputs, runner bugs, and metadata errors do not.
 
+Necroflow has no command timeout: a command that hangs keeps the run waiting. To limit one, wrap it in the template, for example `timeout 600 mytool {inp} > {out}`. On expiry `timeout` exits 124, an ordinary failure that `repeat` retries. In a Docker rule, put `timeout` in the container's command (the image must provide it), because killing the host's `docker run` client leaves the container running.
+
 ## Successful completion
 
 After runner success, executor:
