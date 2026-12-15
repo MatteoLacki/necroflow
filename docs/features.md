@@ -68,9 +68,11 @@ A compact map of what necroflow does today.
 - static shell templates
 - ordinary Python in the body builds the template before `shell(...)`
 - configurable shellpath
-- Docker execution via leading `{env}:` prefix
-  - `Docker(image@sha256, platform, run_args)` config value
-  - overridable default run args; `{uid}/{gid}` expanded at launch
+- container execution via leading `{env}:` prefix
+  - `Container(image@sha256, platform, run_args, runtime)` config value
+  - `runtime="docker"` (default) or `"podman"`; runtime enters provenance
+  - per-runtime default run args, overridable; `{uid}/{gid}` expanded at launch
+  - rootless Podman defaults add `--userns=keep-id`
   - read-only input binds at node paths, writable workdir
   - `container_policy` in the recipe of container-capable rules
 
@@ -152,7 +154,7 @@ A compact map of what necroflow does today.
   - `--keep-going`
   - `--autoclean`
   - `--dry-run`
-  - `--preflight` (external inputs, `{tool:NAME}` programs, Docker)
+  - `--preflight` (external inputs, `{tool:NAME}` programs, container runtimes and images)
   - `--hasher blake3|sha256|path.py:class`
   - `--reporter path.py:function`
   - `--shellpath`

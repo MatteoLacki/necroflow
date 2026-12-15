@@ -9,7 +9,7 @@ tolerances -- so each call gets its own independently cached output directory
 (`necroflow`'s reuse property). See `pipeline.py` for the rule/pipeline definitions.
 
 It is also the paper's container example (Section 2.5): every computational rule runs in
-its own digest-pinned image, selected by an `nf.Docker` input and a `{env}:` command
+its own digest-pinned image, selected by an `nf.Container` input and a `{env}:` command
 prefix.
 
 ## Architecture

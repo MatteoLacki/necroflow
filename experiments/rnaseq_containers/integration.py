@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from necroflow import DAG, Docker, Node, Pipeline, command, outputs
+from necroflow import DAG, Container, Node, Pipeline, command, outputs
 
 from compare import main as compare_results
 from pipeline import ROOT, build, load_job, main as run_pipeline
@@ -21,21 +21,21 @@ class Probe(Node):
 
 
 @command(threads=1)
-def success(env: Docker):
+def success(env: Container):
     probe = outputs(Probe)
     shell("{env}:printf hello > {probe}")
     return probe
 
 
 @command(threads=1)
-def failure(env: Docker):
+def failure(env: Container):
     probe = outputs(Probe)
     shell("{env}:exit 7")
     return probe
 
 
 @command(threads=1)
-def missing(env: Docker):
+def missing(env: Container):
     probe = outputs(Probe)
     shell("{env}:true")
     return probe
@@ -45,7 +45,7 @@ def probe(rule, root):
     dag = DAG(root / rule.__name__)
     p = Pipeline(dag)
     job = load_job()
-    env = Docker(
+    env = Container(
         job["images"]["fastqc"]["image"],
         platform=job["docker"]["platform"],
         run_args=job["docker"]["run_args"],

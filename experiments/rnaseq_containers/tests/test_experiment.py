@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from necroflow.containers import docker_argv
+from necroflow.containers import container_argv
 
 from compare import compare_quant
 from pipeline import build, load_job
@@ -69,13 +69,13 @@ def test_docker_path_arguments_and_failure(workspace, monkeypatch):
     """Host paths survive spaces and a failed container remains a failed task."""
     dag, selected = build(workspace)
     call = selected["fastqc/ggal_gut"].rule_call
-    argv = docker_argv(call, call.container, call.resolve())
+    argv = container_argv(call, call.container, call.resolve())
     assert f"--workdir={call.workdir}" in argv
     reads = workspace / "data" / "short" / "ggal_gut_1.fq"
     read_node = call.inputs["r1"]
     read_node.path.parent.mkdir(parents=True)
     read_node.path.symlink_to(reads)
-    argv = docker_argv(call, call.container, call.resolve())
+    argv = container_argv(call, call.container, call.resolve())
     assert f"type=bind,src={reads},dst={read_node.path},readonly" in argv
     assert "'" in argv[-1]  # Paths are quoted inside the container's shell too.
     assert "--network=none" in argv

@@ -49,12 +49,12 @@ the same folders and may overwrite each other's results.
 
 During path resolution, necroflow validates generated paths against the filesystem's `NAME_MAX` and `PATH_MAX` limits. If a rule name, filename, output directory, or complete generated path would exceed those limits, path resolution fails before execution starts.
 
-Rules that may run in Docker (a `{env}:` template prefix, or an executable declaration with a
-`Docker` input) add a `container_policy` version to their recipe. It is bumped
+Rules that may run in a container (a `{env}:` template prefix, or an executable declaration with a
+`Container` input) add a `container_policy` version to their recipe. It is bumped
 when framework-owned launch semantics change, which reruns those calls in place.
 Host-only recipes carry no policy. `dependencies.toml` records the selected
-input as `execution.container_input`; the Docker settings appear under `config`.
-Removing a local Docker image invalidates nothing.
+input as `execution.container_input`; the container settings appear under `config`.
+Removing a local container image invalidates nothing.
 
 ## Worked example: cached or not?
 

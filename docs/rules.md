@@ -544,7 +544,7 @@ raises `ValueError: exactly one shell is allowed per command invocation`.
 command there and then, at job time, so several calls run several commands in
 turn. A necroflow body runs while the graph is being built, long before anything
 executes. `shell()` runs nothing; it only records the command template. That one template
-*is* the call's command: it is rendered once, its Docker prefix picks the
+*is* the call's command: it is rendered once, its container prefix picks the
 container, it runs as one submission with one log, and a retry reruns all of it.
 A second `shell()` would leave necroflow guessing how to join the two, so it
 raises `ValueError` instead.
@@ -766,60 +766,72 @@ Tag every program in a pipe to have each one checked:
 is checked as an executable file. Untagged programs are simply not checked. Only the template a call actually registered is checked, so a
 program in an `if` branch that did not run is not required.
 
-## Docker execution
+## Container execution
 
-A rule runs its command in Docker when the command starts with `{name}:` and
-`name` is an input annotated exactly `Docker`. The image is ordinary config,
-usually read from the job TOML:
+A rule runs its command in a container when the command starts with `{name}:`
+and `name` is an input annotated exactly `Container`. The image is ordinary
+config, usually read from the job TOML:
 
 ```toml
 [images.salmon]
 image    = "quay.io/biocontainers/salmon@sha256:..."
 platform = "linux/amd64"
-# run_args = [...]   # optional; replaces Docker.DEFAULT_RUN_ARGS entirely
+# runtime  = "podman"  # optional; "docker" (default) or "podman"
+# run_args = [...]     # optional; replaces the runtime's default run args
 ```
 
 ```python
-from necroflow import Docker, command, outputs
+from necroflow import Container, command, outputs
 
 
 @command(threads=1)
-def index(fasta: Reference, env: Docker):
+def index(fasta: Reference, env: Container):
     index = outputs(Index)
     shell("{env}:salmon index --threads {threads} -t {fasta} -i {index}")
     return index
 
 
 def pipeline(p, cfg):
-    salmon = Docker(**cfg["images"]["salmon"])
+    salmon = Container(**cfg["images"]["salmon"])
     p.index = index(p, p.fasta, env=salmon)
 ```
 
-`Docker(image, platform, run_args=Docker.DEFAULT_RUN_ARGS)` is a read-only
-mapping. It requires a `@sha256:` digest and a platform, and never contacts
-Docker. Because it is config, image, platform, and run args enter the provenance
-of the consumer and its descendants; changing any of them yields new paths, and
-switching back reuses the old ones. The defaults are
-`--rm --init --pull=missing --user={uid}:{gid} --env=HOME=/tmp`. `{uid}` and
-`{gid}` are expanded only at launch, so identities do not depend on the user.
+`Container(image, platform, run_args=None, runtime="docker")` is a read-only
+mapping. It requires a `@sha256:` digest and a platform, and never contacts the
+runtime. Because it is config, runtime, image, platform, and run args enter the
+provenance of the consumer and its descendants; changing any of them yields new
+paths, and switching back reuses the old ones. Docker and Podman results
+therefore never share cache entries. The `runtime` key is stored only for
+Podman, so Docker settings keep the identities they had before runtimes were
+selectable.
+
+`run_args=None` selects `Container.DEFAULT_RUN_ARGS[runtime]`. For Docker these
+are `--rm --init --pull=missing --user={uid}:{gid} --env=HOME=/tmp`; Podman adds
+`--userns=keep-id`, because rootless Podman otherwise maps `--user` to a
+subordinate host ID that cannot write to the call workdir. `{uid}` and `{gid}`
+are expanded only at launch, so identities do not depend on the user.
 
 Prefix rules:
 
-- A leading `{x}:` whose `x` is not a `Docker` input is left unchanged.
-- A `Docker` input without a prefix is plain config; the command runs on the host.
-- Constructed commands select Docker with `shell("{env}:" + body)`.
+- A leading `{x}:` whose `x` is not a `Container` input is left unchanged.
+- A `Container` input without a prefix is plain config; the command runs on the host.
+- Constructed commands select a container with `shell("{env}:" + body)`.
   The template is rendered once after removing the prefix.
 - The prefix covers the complete shell command, including pipes and redirections.
   The container shell is `/bin/sh -c`; `shellpath` applies to host commands only.
   Multi-line commands that should stop on the first error need `set -e`.
 
-Framework-owned `docker run` arguments follow the user run args and cannot be
-overridden: `--platform`, one read-only bind per Node input at its node-store path
-(sourced from the resolved path, so a symlinked input exposes only its target),
-a writable bind of the call workdir used as `--workdir`, and
-`--entrypoint=/bin/sh`. Plain config values never create mounts. Directory inputs
-containing symlinks that point outside the directory are unsupported. Paths
-containing `,`, `"`, or newlines are rejected.
+Necroflow launches `docker run` or `podman run`. Framework-owned arguments follow
+the user run args and cannot be overridden: `--platform`, one read-only bind per
+Node input at its node-store path (sourced from the resolved path, so a symlinked
+input exposes only its target), a writable bind of the call workdir used as
+`--workdir`, and `--entrypoint=/bin/sh`. Plain config values never create mounts.
+Directory inputs containing symlinks that point outside the directory are
+unsupported. Paths containing `,`, `"`, or newlines are rejected.
+
+Rootless Podman refuses to start if `/etc/subuid` or `/etc/subgid` maps the
+user's own ID to that user (`the specified mapping ... includes the user UID`).
+Podman support is tested rootless with Podman 4.9.
 
 ## Reserved names
 

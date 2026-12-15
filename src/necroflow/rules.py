@@ -25,7 +25,7 @@ from typing import (
 )
 
 from necroflow.config import _module_name
-from necroflow.containers import docker_input_names, split_prefix
+from necroflow.containers import container_input_names, split_prefix
 from necroflow.contexts import NamedValues
 from necroflow.nodes import Node, _is_nodetype
 from necroflow.workflow import _active_pipeline
@@ -415,7 +415,7 @@ class Command(Generic[_Params, _ReturnT]):
         self._return_type = (
             namedtuple(f"{name}_outputs", output_names) if self._multi else None
         )
-        self.docker_inputs = docker_input_names(inputs.specs)
+        self.container_inputs = container_input_names(inputs.specs)
         self.container_capable = self._validate_command_form(
             name, inputs, outputs, command
         )
@@ -487,7 +487,7 @@ class Command(Generic[_Params, _ReturnT]):
     ) -> bool:
         """Validate the command form and return whether it can run in a container."""
         if isinstance(command, Executable):
-            return bool(self.docker_inputs)
+            return bool(self.container_inputs)
         if command is None:
             return False
         if not isinstance(command, str):
@@ -495,7 +495,7 @@ class Command(Generic[_Params, _ReturnT]):
                 "internal command must be an Executable, shell string, or None"
             )
         self._validate_command(name, inputs, outputs, command, self.constraints)
-        container_input, body = split_prefix(command, self.docker_inputs)
+        container_input, body = split_prefix(command, self.container_inputs)
         if container_input is not None and not body.strip():
             raise ValueError(f"Command {name!r}: container command body is empty")
         return container_input is not None
@@ -905,7 +905,7 @@ class Command(Generic[_Params, _ReturnT]):
             },
         )
         call.command = Construction(self.command, call).execute(execution_bound)
-        _container, template = split_prefix(call.command, self.docker_inputs)
+        _container, template = split_prefix(call.command, self.container_inputs)
         if not template.strip():
             raise ValueError("shell container command body is empty")
         self._validate_command(

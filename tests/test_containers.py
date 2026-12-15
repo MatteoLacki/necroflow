@@ -1,4 +1,4 @@
-"""Tests for Docker config values, `{env}:` command prefixes, and native launch."""
+"""Tests for Container config values, `{env}:` command prefixes, and native launch."""
 
 from necroflow import shell
 
@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import os
+import shutil
 import pickle
 import shlex
 import stat
@@ -18,7 +19,7 @@ import tomlkit
 
 from necroflow import (
     DAG,
-    Docker,
+    Container,
     Inputs,
     Node,
     Outputs,
@@ -26,7 +27,7 @@ from necroflow import (
     command,
     outputs,
 )
-from necroflow.containers import CONTAINER_POLICY, docker_argv
+from necroflow.containers import CONTAINER_POLICY, container_argv
 from necroflow.fingerprints import PROVENANCE_HASH_DOMAIN, canonical_bytes
 
 IMAGE = "example.org/tool@sha256:" + "0" * 64
@@ -53,14 +54,14 @@ def host_text():
 
 
 @command
-def docker_copy(source: Text, env: Docker):
+def docker_copy(source: Text, env: Container):
     copy = outputs(Copy)
     shell("{env}:cat {source} > {copy}")
     return copy
 
 
 @command
-def host_copy_with_env(source: Text, env: Docker):
+def host_copy_with_env(source: Text, env: Container):
     copy = outputs(Copy)
     shell("cat {source} > {copy}")
     return copy
@@ -81,28 +82,28 @@ def plain_copy(source: Copy):
 
 
 @command
-def docker_concat(sources: tuple[Text, ...], env: Docker):
+def docker_concat(sources: tuple[Text, ...], env: Container):
     copy = outputs(Copy)
     shell("{env}:cat {sources} > {copy}")
     return copy
 
 
 @command
-def docker_failure(env: Docker):
+def docker_failure(env: Container):
     text = outputs(Text)
     shell("{env}:exit 7")
     return text
 
 
 @command
-def docker_callback(source: Text, env: Docker):
+def docker_callback(source: Text, env: Container):
     copy = outputs(Copy)
     shell("{env}:cat {source} > copy.txt")
     return copy
 
 
 @command
-def host_callback(source: Text, env: Docker):
+def host_callback(source: Text, env: Container):
     copy = outputs(Copy)
     shell("cat {source} > copy.txt")
     return copy
@@ -116,7 +117,7 @@ def plain_callback(source: Text):
 
 
 @command
-def empty_callback(env: Docker):
+def empty_callback(env: Container):
     text = outputs(Text)
     shell("{env}:  ")
     return text
@@ -166,15 +167,15 @@ def test_docker_requires_digest_and_platform():
     The value is validated when constructed, before any rule call interns it.
     """
     with pytest.raises(ValueError, match="digest-pinned"):
-        Docker("example.org/tool:latest", platform="linux/amd64")
+        Container("example.org/tool:latest", platform="linux/amd64")
     with pytest.raises(ValueError, match="platform"):
-        Docker(IMAGE, platform="")
+        Container(IMAGE, platform="")
     with pytest.raises(TypeError, match="run_args"):
-        Docker(IMAGE, platform="linux/amd64", run_args="--rm")
+        Container(IMAGE, platform="linux/amd64", run_args="--rm")
 
 
 def test_docker_defaults_and_toml_spellings_hash_identically(tmp_path):
-    """Job-TOML and Python spellings of one Docker value share call identity.
+    """Job-TOML and Python spellings of one Container value share call identity.
 
     TOML yields str subclasses and list arrays, which the fingerprinter frames
     differently from str/tuple unless the value normalises them.
@@ -183,19 +184,50 @@ def test_docker_defaults_and_toml_spellings_hash_identically(tmp_path):
 [env]
 image = "{IMAGE}"
 platform = "linux/amd64"
-run_args = {json.dumps(list(Docker.DEFAULT_RUN_ARGS))}
+run_args = {json.dumps(list(Container.DEFAULT_RUN_ARGS["docker"]))}
 """)
-    from_toml = Docker(**doc["env"])
-    from_python = Docker(IMAGE, platform="linux/amd64")
-    assert from_python["run_args"] == Docker.DEFAULT_RUN_ARGS
+    from_toml = Container(**doc["env"])
+    from_python = Container(IMAGE, platform="linux/amd64")
+    assert from_python["run_args"] == Container.DEFAULT_RUN_ARGS["docker"]
     _, first = build(tmp_path, docker_copy, docker=from_toml)
     _, second = build(tmp_path, docker_copy, docker=from_python)
     assert first.out.relative_path == second.out.relative_path
 
 
+def test_podman_runtime_keeps_user_and_has_its_own_identity(tmp_path):
+    """Runtime selects the launching program and enters provenance.
+
+    Docker settings store no runtime key, so their identities predate the
+    runtime option; Podman settings differ in key and default run args, so
+    Podman results never reuse Docker cache entries. Rootless Podman needs
+    --userns=keep-id to write the call workdir as the invoking user.
+    """
+    docker = Container(IMAGE, platform="linux/amd64")
+    explicit = Container(IMAGE, platform="linux/amd64", runtime="docker")
+    podman = Container(IMAGE, platform="linux/amd64", runtime="podman")
+    assert "runtime" not in docker and docker == explicit
+    assert docker.runtime == "docker" and podman.runtime == "podman"
+    assert podman["run_args"] == (*docker["run_args"], "--userns=keep-id")
+    assert copy.copy(podman) == podman and copy.copy(podman).runtime == "podman"
+    with pytest.raises(ValueError, match="runtime"):
+        Container(IMAGE, platform="linux/amd64", runtime="singularity")
+
+    dag = DAG(tmp_path)
+    p = Pipeline(dag)
+    text = host_text(p)
+    with_docker = docker_copy(p, text, env=docker)
+    with_podman = docker_copy(p, text, env=podman)
+    assert docker_copy(p, text, env=explicit) is with_docker
+    assert with_docker.relative_path != with_podman.relative_path
+    call = with_podman.rule_call
+    argv = container_argv(call, podman, call.resolve())
+    assert argv[:2] == ["podman", "run"]
+    assert "--userns=keep-id" in argv
+
+
 def test_docker_is_read_only_but_copyable():
-    """Mutating a Docker value after interning would desynchronise its paths."""
-    docker = Docker(IMAGE, platform="linux/amd64")
+    """Mutating a Container value after interning would desynchronise its paths."""
+    docker = Container(IMAGE, platform="linux/amd64")
     for mutate in (
         lambda: docker.__setitem__("image", OTHER_IMAGE),
         lambda: docker.update(image=OTHER_IMAGE),
@@ -206,16 +238,16 @@ def test_docker_is_read_only_but_copyable():
             mutate()
     assert copy.deepcopy(docker) == docker
     assert pickle.loads(pickle.dumps(docker)) == docker
-    assert type(copy.copy(docker)) is Docker
+    assert type(copy.copy(docker)) is Container
 
 
-def test_prefix_only_selects_docker_inputs(tmp_path):
-    """Only a leading placeholder naming a Docker input switches execution.
+def test_prefix_only_selects_container_inputs(tmp_path):
+    """Only a leading placeholder naming a Container input switches execution.
 
     Existing templates that happen to start with `{x}:` keep their meaning, and
-    a Docker input without a prefix is ordinary config.
+    a Container input without a prefix is ordinary config.
     """
-    docker = Docker(IMAGE, platform="linux/amd64")
+    docker = Container(IMAGE, platform="linux/amd64")
     assert docker_copy.container_capable
     assert not label_prefix.container_capable
     assert host_copy_with_env.container_capable
@@ -228,11 +260,11 @@ def test_prefix_only_selects_docker_inputs(tmp_path):
 
 
 def test_empty_container_callback_body_is_rejected(tmp_path):
-    """Callbacks may only select Docker with a non-empty remaining command."""
+    """Callbacks may only select a container with a non-empty remaining command."""
     dag = DAG(tmp_path / "nodes")
     p = Pipeline(dag)
     with pytest.raises(ValueError, match="body is empty"):
-        empty_callback(p, env=Docker(IMAGE, platform="linux/amd64"))
+        empty_callback(p, env=Container(IMAGE, platform="linux/amd64"))
 
 
 def test_docker_settings_change_consumer_and_descendant_paths(tmp_path):
@@ -240,11 +272,11 @@ def test_docker_settings_change_consumer_and_descendant_paths(tmp_path):
 
     Switching back to an earlier value reuses the earlier canonical Nodes.
     """
-    base = Docker(IMAGE, platform="linux/amd64")
+    base = Container(IMAGE, platform="linux/amd64")
     variants = [
-        Docker(OTHER_IMAGE, platform="linux/amd64"),
-        Docker(IMAGE, platform="linux/arm64"),
-        Docker(IMAGE, platform="linux/amd64", run_args=("--rm",)),
+        Container(OTHER_IMAGE, platform="linux/amd64"),
+        Container(IMAGE, platform="linux/arm64"),
+        Container(IMAGE, platform="linux/amd64", run_args=("--rm",)),
     ]
     dag = DAG(tmp_path / "nodes")
     p = Pipeline(dag)
@@ -256,14 +288,14 @@ def test_docker_settings_change_consumer_and_descendant_paths(tmp_path):
         assert other.relative_path != first.relative_path
         assert other.rule_call.recipe() == first.rule_call.recipe()
         assert plain_copy(p, other).relative_path != first_child.relative_path
-    assert docker_copy(p, text, env=Docker(IMAGE, platform="linux/amd64")) is first
+    assert docker_copy(p, text, env=Container(IMAGE, platform="linux/amd64")) is first
 
 
 def test_container_policy_is_recipe_not_provenance(tmp_path):
     """The container policy version is part of the recipe of container-capable
     rules only, and never part of a provenance hash.
     """
-    docker = Docker(IMAGE, platform="linux/amd64")
+    docker = Container(IMAGE, platform="linux/amd64")
     dag = DAG(tmp_path / "nodes")
     p = Pipeline(dag)
     text = host_text(p)
@@ -300,13 +332,13 @@ def test_argv_mounts_inputs_and_workdir(tmp_path):
     dag = DAG(tmp_path / "node store")
     p = Pipeline(dag)
     text = host_text(p)
-    docker = Docker(IMAGE, platform="linux/amd64")
+    docker = Container(IMAGE, platform="linux/amd64")
     assert docker["run_args"][3] == "--user={uid}:{gid}"
     node = docker_concat(p, (text, text), env=docker)
     text.path.parent.mkdir(parents=True)
     text.path.symlink_to(external)
     call = node.rule_call
-    argv = docker_argv(call, docker, call.resolve())
+    argv = container_argv(call, docker, call.resolve())
     user_args = [
         "--rm",
         "--init",
@@ -334,10 +366,10 @@ def test_argv_rejects_mount_delimiters(tmp_path):
     """Docker parses --mount as CSV; a comma would silently change the mount."""
     dag = DAG(tmp_path / "a,b")
     p = Pipeline(dag)
-    docker = Docker(IMAGE, platform="linux/amd64")
+    docker = Container(IMAGE, platform="linux/amd64")
     node = docker_copy(p, host_text(p), env=docker)
     with pytest.raises(ValueError, match="must not contain"):
-        docker_argv(node.rule_call, docker, "true")
+        container_argv(node.rule_call, docker, "true")
 
 
 def test_run_executes_prefixed_template_through_docker(tmp_path, fake_docker):
@@ -345,7 +377,9 @@ def test_run_executes_prefixed_template_through_docker(tmp_path, fake_docker):
 
     Provenance metadata stays TOML-serialisable and records the selected input.
     """
-    dag, p = build(tmp_path, docker_copy, docker=Docker(IMAGE, platform="linux/amd64"))
+    dag, p = build(
+        tmp_path, docker_copy, docker=Container(IMAGE, platform="linux/amd64")
+    )
     p.finish()
     dag.require([p.out])
     dag.run()
@@ -363,9 +397,9 @@ def test_run_executes_prefixed_template_through_docker(tmp_path, fake_docker):
 
 
 def test_run_executes_prefixed_callback_through_docker(tmp_path, fake_docker):
-    """Callbacks select Docker by returning the literal `{env}:` prefix."""
+    """Callbacks select a container by returning the literal `{env}:` prefix."""
     dag, p = build(
-        tmp_path, docker_callback, docker=Docker(IMAGE, platform="linux/amd64")
+        tmp_path, docker_callback, docker=Container(IMAGE, platform="linux/amd64")
     )
     p.finish()
     dag.require([p.out])
@@ -378,7 +412,7 @@ def test_container_failure_is_a_process_failure(tmp_path, fake_docker):
     """A nonzero container exit fails the call exactly like a host command."""
     dag = DAG(tmp_path / "nodes")
     p = Pipeline(dag)
-    p.out = docker_failure(p, env=Docker(IMAGE, platform="linux/amd64"))
+    p.out = docker_failure(p, env=Container(IMAGE, platform="linux/amd64"))
     p.finish()
     dag.require([p.out])
     with pytest.raises(subprocess.CalledProcessError) as info:
@@ -388,16 +422,20 @@ def test_container_failure_is_a_process_failure(tmp_path, fake_docker):
 
 
 @pytest.mark.skipif(
-    not os.environ.get("NECROFLOW_DOCKER_IMAGE"),
-    reason="opt-in: set NECROFLOW_DOCKER_IMAGE to a digest-pinned image with /bin/sh",
+    not os.environ.get("NECROFLOW_CONTAINER_IMAGE"),
+    reason="opt-in: set NECROFLOW_CONTAINER_IMAGE to a digest-pinned image with /bin/sh",
 )
-def test_real_docker_execution(tmp_path):
-    """Real Docker reads inputs read-only and writes user-owned outputs in cwd."""
+@pytest.mark.parametrize("runtime", ["docker", "podman"])
+def test_real_container_execution(tmp_path, runtime):
+    """A real runtime reads inputs read-only and writes user-owned outputs in cwd."""
+    if shutil.which(runtime) is None:
+        pytest.skip(f"{runtime} is not on PATH")
     root = tmp_path / "with space"
+    image = os.environ["NECROFLOW_CONTAINER_IMAGE"]
     dag, p = build(
         root,
         docker_copy,
-        docker=Docker(os.environ["NECROFLOW_DOCKER_IMAGE"], platform="linux/amd64"),
+        docker=Container(image, platform="linux/amd64", runtime=runtime),
     )
     p.finish()
     dag.require([p.out])

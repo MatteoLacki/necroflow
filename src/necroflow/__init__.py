@@ -2,7 +2,7 @@ __version__ = "0.0.8"
 
 from necroflow.construction import shell
 from necroflow.resources import Resource, memory_bytes
-from necroflow.containers import Docker
+from necroflow.containers import Container
 from necroflow.dag import DAG
 from necroflow.nodes import Node
 from necroflow.rules import (
@@ -30,7 +30,7 @@ from necroflow.workflow import workflow
 
 __all__ = [
     "__version__",
-    "Docker",
+    "Container",
     "Resource",
     "shell",
     "memory_bytes",

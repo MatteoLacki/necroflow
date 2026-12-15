@@ -2,7 +2,8 @@
 
 Preflight looks only at calls that would run and checks what they need from
 outside the node store: external files linked by ``symlink(...)``, programs
-tagged ``{tool:NAME}`` in their commands, and Docker. Untagged programs are
+tagged ``{tool:NAME}`` in their commands, and container runtimes and images.
+Untagged programs are
 not checked. It runs no commands and writes nothing.
 """
 
@@ -38,9 +39,9 @@ def _program_found(program: str, which: Callable[[str], str | None]) -> bool:
     return which(program) is not None
 
 
-def _docker_image_local(image: str) -> bool:
+def _container_image_local(runtime: str, image: str) -> bool:
     result = subprocess.run(
-        ["docker", "image", "inspect", image],
+        [runtime, "image", "inspect", image],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         check=False,
@@ -65,18 +66,19 @@ def check_ready(
     plan: ExecutionPlan,
     *,
     which: Callable[[str], str | None] = shutil.which,
-    docker_image_local: Callable[[str], bool] = _docker_image_local,
+    container_image_local: Callable[[str, str], bool] = _container_image_local,
 ) -> list[dict]:
     """Return readiness findings for every call in ``plan`` that would run.
 
     Each distinct template is parsed once and each distinct program, path,
-    and Docker image is checked once, so loops over many samples stay cheap.
+    runtime, and container image is checked once, so loops over many samples
+    stay cheap.
     """
     template_tools: dict[str, tuple[str, ...]] = {}
     program_found: dict[str, bool] = {}
     missing_programs: dict[str, set[str]] = {}
     missing_paths: dict[str, set[str]] = {}
-    images: dict[str, set[str]] = {}
+    images: dict[tuple[str, str], set[str]] = {}
 
     for call in plan.active:
         if not _will_run(plan, call):
@@ -89,10 +91,11 @@ def check_ready(
                 missing_paths.setdefault(path, set()).add(rule_name)
         if not isinstance(call.command, str):
             continue
-        container_input, body = split_prefix(call.command, call.rule.docker_inputs)
+        container_input, body = split_prefix(call.command, call.rule.container_inputs)
         if container_input is not None:
-            image = call.config[container_input]["image"]
-            images.setdefault(image, set()).add(rule_name)
+            container = call.config[container_input]
+            key = (container.runtime, container["image"])
+            images.setdefault(key, set()).add(rule_name)
             continue  # its programs live in the image
         if body not in template_tools:
             template_tools[body] = tagged_tools(body)
@@ -119,24 +122,27 @@ def check_ready(
         )
         for program, rules in missing_programs.items()
     ]
-    if images and which("docker") is None:
-        docker_rules = set().union(*images.values())
-        findings.append(
-            _finding(
-                "NF_DOCKER_UNAVAILABLE",
-                "error",
-                f"docker is not on PATH ({_used_by(docker_rules)})",
-            )
+    runtime_rules: dict[str, set[str]] = {}
+    for (runtime, _image), rules in images.items():
+        runtime_rules.setdefault(runtime, set()).update(rules)
+    missing_runtimes = {runtime for runtime in runtime_rules if which(runtime) is None}
+    findings += [
+        _finding(
+            "NF_CONTAINER_RUNTIME_UNAVAILABLE",
+            "error",
+            f"{runtime} is not on PATH ({_used_by(rules)})",
         )
-    elif images:
-        findings += [
-            _finding(
-                "NF_DOCKER_IMAGE_NOT_LOCAL",
-                "warning",
-                f"Docker image {image!r} is not available locally; docker run "
-                f"will try to pull it ({_used_by(rules)})",
-            )
-            for image, rules in images.items()
-            if not docker_image_local(image)
-        ]
+        for runtime, rules in runtime_rules.items()
+        if runtime in missing_runtimes
+    ]
+    findings += [
+        _finding(
+            "NF_CONTAINER_IMAGE_NOT_LOCAL",
+            "warning",
+            f"{runtime} image {image!r} is not available locally; {runtime} run "
+            f"will try to pull it ({_used_by(rules)})",
+        )
+        for (runtime, image), rules in images.items()
+        if runtime not in missing_runtimes and not container_image_local(runtime, image)
+    ]
     return findings

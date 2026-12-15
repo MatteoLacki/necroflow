@@ -121,7 +121,7 @@ def raw_spectra(P: nf.Pipeline, path: str):
 
 # --- compute rules ---
 @nf.command
-def select_recalibration_spectra(spectra: SpectraFile, top_k: int, env: nf.Docker):
+def select_recalibration_spectra(spectra: SpectraFile, top_k: int, env: nf.Container):
     """Subset a spectra file to its top-K most intense precursors, for mass-error
     estimation on a fast first pass."""
     subset = nf.outputs(RecalibrationSpectraSubset)
@@ -133,7 +133,7 @@ def select_recalibration_spectra(spectra: SpectraFile, top_k: int, env: nf.Docke
 
 
 @nf.command
-def run_sage(spectra: SpectraFile, fasta: Fasta, config: SageConfig, env: nf.Docker):
+def run_sage(spectra: SpectraFile, fasta: Fasta, config: SageConfig, env: nf.Container):
     results_json = nf.outputs(SageResultsJson)
     results_pin = nf.outputs(SageResultsPin)
     results_tsv = nf.outputs(SageResultsTsv)
@@ -151,7 +151,7 @@ def recalibrate_spectra(
     results_tsv: SageResultsTsv,
     spectra: SpectraFile,
     fdr: float,
-    env: nf.Docker,
+    env: nf.Container,
     q_column: str = "peptide_q",
 ):
     """Fit a ppm offset from confident first-pass PSMs, derive narrower
@@ -220,8 +220,8 @@ def recalibrated_sage_search(P: nf.Pipeline, config: dict) -> None:
     than a naive, uncorrected search with the wide production default -- recalibration
     made things worse, because the calibration sample never saw the full error range
     to correct for. A wide calibration-only tolerance fixes that."""
-    sage = nf.Docker(**config["images"]["sage"])
-    helpers = nf.Docker(**config["images"]["helpers"])
+    sage = nf.Container(**config["images"]["sage"])
+    helpers = nf.Container(**config["images"]["helpers"])
     P.spectra = raw_spectra(P, config["spectra_path"])
     P.fasta = nf.symlink(Fasta, config["fasta_path"])
     P.sage_config = nf.text_file(

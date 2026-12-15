@@ -15,7 +15,7 @@ from typing import Any, TYPE_CHECKING
 
 import tomlkit
 
-from necroflow.containers import CONTAINER_POLICY, Docker, split_prefix
+from necroflow.containers import CONTAINER_POLICY, Container, split_prefix
 from necroflow.contexts import NamedValues
 from necroflow.hashers import OutputHashes, load_hasher
 from necroflow.fingerprints import (
@@ -210,7 +210,7 @@ class RuleCall:
     parent_calls: list[RuleCall] = field(init=False)
     provenance_hash: str = field(init=False)
     relative_path: Path = field(init=False)
-    # (selected Docker input or None, command body), cached after first use.
+    # (selected Container input or None, command body), cached after first use.
     _realized: tuple[str | None, str] | None = None
     _thread_cap: int | None = None
     # Fixed once constructed; normalizing it through TOML is not cheap.
@@ -309,14 +309,14 @@ class RuleCall:
 
     @property
     def container_input(self) -> str | None:
-        """Return the Docker input named by the command's `{name}:` prefix, if any."""
+        """Return the Container input named by the command's `{name}:` prefix, if any."""
         if self.command is None:
             return None
         return self._realize()[0]
 
     @property
-    def container(self) -> Docker | None:
-        """Return the Docker settings selected by the resolved command, if any."""
+    def container(self) -> Container | None:
+        """Return the Container settings selected by the resolved command, if any."""
         name = self.container_input
         return None if name is None else self.config[name]
 
@@ -609,9 +609,11 @@ class RuleCall:
         return self._realize()[1]
 
     def _realize(self) -> tuple[str | None, str]:
-        """Split the Docker prefix and render the constructed shell template once."""
+        """Split the Container prefix and render the constructed shell template once."""
         if self._realized is None:
-            container_input, body = split_prefix(self.command, self.rule.docker_inputs)
+            container_input, body = split_prefix(
+                self.command, self.rule.container_inputs
+            )
             self.rule._validate_command(
                 self.rule.__name__,
                 self.rule.inputs,

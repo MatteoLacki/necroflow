@@ -159,7 +159,8 @@ src/necroflow/
   rule_call.py       — concrete invocation: identity, command realization, `.rip/` state and
                        dependency metadata
   contexts.py        — immutable NamedValues mapping
-  containers.py      — Docker config value, `{env}:` command prefix, docker run argv
+  containers.py      — Container config value (docker/podman runtime), `{env}:` command prefix,
+                       launch argv
   fingerprints.py    — canonical value encoding and the identity format/domain for provenance hashes
   rules.py           — Command internals plus command, typed text-file creation and symlink ingestion,
                        parse_resource with SI/binary suffixes, threads="all" resolution
@@ -169,7 +170,8 @@ src/necroflow/
                        OutputHashes (stored-hash fast path per invocation)
   dag.py             — canonical registry, required-call closure, thread-cap binding, run()
   planning.py        — ExecutionPlan, Verdict, one-pass lazy consumed-hash classification
-  preflight.py       — run --preflight readiness checks: external inputs, {tool:NAME} programs, Docker
+  preflight.py       — run --preflight readiness checks: external inputs, {tool:NAME} programs,
+                       container runtimes and images
   pipeline.py        — Pipeline (prefixed views, labels, finish)
   workflow.py        — synchronous @workflow decorator and scoped rule ownership
   graphs.py          — Graphviz DOT text rendering, Node labels, per-call ancestor graph
@@ -244,7 +246,7 @@ nf.shell("echo hi")
 Validate bindings and apply resource overrides before construction. Compute source
 recipe identity and final artifact paths from the fixed schema/input lineage;
 create an unregistered RuleCall. outputs() retrieves precreated typed artifacts.
-shell(template) registers exactly one nonempty template. Validate its Docker prefix,
+shell(template) registers exactly one nonempty template. Validate its container prefix,
 placeholders, and the exact returned artifacts before DAG interning. Always reset
 the construction context in finally. Commands inside command bodies are rejected;
 composition belongs in workflows. Repeated calls execute bodies again but intern

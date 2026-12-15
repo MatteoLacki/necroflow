@@ -1371,7 +1371,8 @@ def _add_run_options(parser) -> None:
         "--preflight",
         action="store_true",
         help="Check that calls which would run have their external inputs, "
-        "programs, and Docker available, then exit without running anything.",
+        "programs, container runtimes, and container images available, then exit "
+        "without running anything.",
     )
     parser.add_argument(
         "--invalidate",

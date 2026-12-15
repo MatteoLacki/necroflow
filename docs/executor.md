@@ -123,11 +123,11 @@ Resources remain reserved across retries.
 
 `runners.attempt` calls the runner in a worker thread and returns an `Outcome`: start and finish timestamps plus the error, if any. Exit code and interruption (a negative exit code) are read from that `Outcome`, so the coordinator never inspects exception types.
 
-When the realized command selects a `Docker` input (see [Docker execution](rules.md#docker-execution)), `run_call` launches `docker run` with argv from `necroflow.containers.docker_argv` instead of a host shell. Exit codes, retries, logs, and missing-output checks are unchanged. Cached calls launch nothing and pull nothing. A custom `rule_call_runner` owns whatever it replaces, including container launch.
+When the realized command selects a `Container` input (see [Container execution](rules.md#container-execution)), `run_call` launches `docker run` or `podman run`, per the value's runtime, with argv from `necroflow.containers.container_argv` instead of a host shell. Exit codes, retries, logs, and missing-output checks are unchanged. Cached calls launch nothing and pull nothing. A custom `rule_call_runner` owns whatever it replaces, including container launch.
 
 `repeat=N` permits at most N command attempts within one scheduler submission. Only `subprocess.CalledProcessError` retries. Materializer errors, missing outputs, runner bugs, and metadata errors do not.
 
-Necroflow has no command timeout: a command that hangs keeps the run waiting. To limit one, wrap it in the template, for example `timeout 600 mytool {inp} > {out}`. On expiry `timeout` exits 124, an ordinary failure that `repeat` retries. Editing the template is a recipe change, so adding or removing the wrapper reruns the call in place (see [caching](caching.md)). In a Docker rule, put `timeout` in the container's command (the image must provide it), because killing the host's `docker run` client leaves the container running.
+Necroflow has no command timeout: a command that hangs keeps the run waiting. To limit one, wrap it in the template, for example `timeout 600 mytool {inp} > {out}`. On expiry `timeout` exits 124, an ordinary failure that `repeat` retries. Editing the template is a recipe change, so adding or removing the wrapper reruns the call in place (see [caching](caching.md)). In a container rule, put `timeout` in the container's command (the image must provide it), because killing the host's `docker run` client leaves the container running.
 
 ## Successful completion
 

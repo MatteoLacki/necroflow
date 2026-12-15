@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 
 from necroflow import logger as _logger
-from necroflow.containers import docker_argv
+from necroflow.containers import container_argv
 from necroflow.rule_call import RuleCall
 
 Runner = Callable[[RuleCall, Path], None]
@@ -18,8 +18,8 @@ Runner = Callable[[RuleCall, Path], None]
 def run_call(call: RuleCall, log_path: Path) -> None:
     """Default runner: execute a call's materializer or realized command.
 
-    A command whose `{name}:` prefix selects a Docker input runs through
-    `docker run`; any other command runs in a host shell. Output and errors go
+    A command whose `{name}:` prefix selects a Container input runs through
+    `<runtime> run`; any other command runs in a host shell. Output and errors go
     to `log_path`.
     """
     call.workdir.mkdir(parents=True, exist_ok=True)
@@ -36,7 +36,7 @@ def run_call(call: RuleCall, log_path: Path) -> None:
             )
         container = call.container
         if container is not None:
-            argv = docker_argv(call, container, command)
+            argv = container_argv(call, container, command)
             subprocess.run(argv, check=True, stdout=log, stderr=log)
             return
         subprocess.run(

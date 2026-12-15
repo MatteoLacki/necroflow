@@ -71,7 +71,7 @@ FastQC 0.12.1, Salmon 1.10.3, and MultiQC 1.27.1. Six additional lightweight hos
 rules expose reference, four read files, and report configuration as symlinks.
 `run.py` imports the definitions under a stable module name before execution.
 
-Scientific rules take `env: Docker` and start their commands with `{env}:`
+Scientific rules take `env: Container` and start their commands with `{env}:`
 (the FastQC and MultiQC callbacks return that prefix literally, followed by
 `set -eu`). Plain `dag.run()` launches them in Docker; the six host input rules
 have no prefix and run on the host. `job.toml` holds the digest-pinned images and

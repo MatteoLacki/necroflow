@@ -317,12 +317,22 @@ Package version is exposed as `necroflow.__version__`; `pyproject.toml` reads it
 
 Command constraints can be interpolated into command templates. `{threads}` always resolves: it uses the declared `threads` constraint or defaults to `1`. Other direct placeholders, such as `{ram}` or `{gpu}`, are allowed only when that constraint is declared. `{constraint:name}` forces a constraint lookup and is useful when a normal config input has the same name, e.g. `{threads}` can remain the config value while `{constraint:threads}` is the scheduler thread requirement. Command-facing values are raw declared constraint values (`"32Gi"` stays `"32Gi"`); executor resource accounting uses parsed integer values via `RuleCall.resources`, i.e. `Command.resources_for(thread_cap)`, the one place that resolves `threads="all"`.
 
-## Docker execution
+## Container execution
 
-`{env}:` at the start of a command runs it in Docker when `env` is annotated
-`Docker`; callbacks return the literal prefix. `Docker` is read-only config, so
-image, platform, and run args are lineage. See `docs/rules.md#docker-execution`.
-Docker is the only runtime; Podman/Apptainer are not implemented.
+`{env}:` at the start of a command runs it in a container when `env` is annotated
+`Container`; callbacks return the literal prefix. `Container` is read-only config,
+so runtime, image, platform, and run args are lineage. See
+`docs/rules.md#container-execution`. Runtimes are Docker and Podman; Apptainer is
+not implemented.
+
+Podman (2026-12-15): `nf.Docker` was renamed `nf.Container` with a `runtime`
+argument. The `runtime` key is stored only for Podman so Docker identities are
+unchanged (class names do not enter fingerprints); Podman results deliberately
+never reuse Docker cache entries. Podman's default run args add
+`--userns=keep-id`: without it rootless Podman writes as a subordinate host ID
+and gets `Permission denied` in the workdir. Verified with rootless Podman 4.9.3:
+real execution, exit codes, and Ctrl-C (which, as with Docker, waits for the
+running container to finish).
 
 ## Shellpath
 

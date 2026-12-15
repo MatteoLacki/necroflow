@@ -6,7 +6,7 @@ import pytest
 
 from necroflow import DAG, Node, Pipeline, command, outputs, shell, symlink, workflow
 from necroflow.cli import main
-from necroflow.containers import Docker
+from necroflow.containers import Container
 from necroflow.planning import plan_execution
 from necroflow.preflight import check_ready, tagged_tools
 
@@ -41,7 +41,7 @@ def copied(source: Source):
 
 
 @command
-def boxed(source: Source, env: Docker):
+def boxed(source: Source, env: Container):
     result = outputs(Result)
     shell("{env}: {tool:nf-in-image} {source} > {result}")
     return result
@@ -174,23 +174,49 @@ def test_cached_calls_are_not_checked(tmp_path):
 def test_docker_calls_check_docker_not_their_programs(tmp_path):
     source = tmp_path / "in.txt"
     source.write_text("x")
-    env = Docker(IMAGE, "linux/amd64")
+    env = Container(IMAGE, "linux/amd64")
     _dag, plan = _plan(
         tmp_path, lambda P: setattr(P, "r", boxed(symlink(Source, source), env=env))
     )
 
     no_docker = check_ready(plan, which=_found_except("docker", "nf-in-image"))
-    assert _codes(no_docker) == [("NF_DOCKER_UNAVAILABLE", "error")]
+    assert _codes(no_docker) == [("NF_CONTAINER_RUNTIME_UNAVAILABLE", "error")]
 
     not_pulled = check_ready(
-        plan, which=_found_except("nf-in-image"), docker_image_local=lambda image: False
+        plan,
+        which=_found_except("nf-in-image"),
+        container_image_local=lambda runtime, image: False,
     )
-    assert _codes(not_pulled) == [("NF_DOCKER_IMAGE_NOT_LOCAL", "warning")]
+    assert _codes(not_pulled) == [("NF_CONTAINER_IMAGE_NOT_LOCAL", "warning")]
 
     ready = check_ready(
-        plan, which=_found_except("nf-in-image"), docker_image_local=lambda image: True
+        plan,
+        which=_found_except("nf-in-image"),
+        container_image_local=lambda runtime, image: True,
     )
     assert ready == []
+
+
+def test_podman_calls_check_podman(tmp_path):
+    """Preflight checks the runtime a call launches, not always docker."""
+    source = tmp_path / "in.txt"
+    source.write_text("x")
+    env = Container(IMAGE, "linux/amd64", runtime="podman")
+    _dag, plan = _plan(
+        tmp_path, lambda P: setattr(P, "r", boxed(symlink(Source, source), env=env))
+    )
+
+    no_podman = check_ready(plan, which=_found_except("podman", "nf-in-image"))
+    assert _codes(no_podman) == [("NF_CONTAINER_RUNTIME_UNAVAILABLE", "error")]
+    assert "podman is not on PATH" in no_podman[0]["message"]
+
+    inspected = []
+    ready = check_ready(
+        plan,
+        which=_found_except("docker", "nf-in-image"),
+        container_image_local=lambda runtime, image: inspected.append(runtime) or True,
+    )
+    assert ready == [] and inspected == ["podman"]
 
 
 PIPELINE_SRC = textwrap.dedent("""\

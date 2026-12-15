@@ -11,13 +11,13 @@ import tomllib
 from dataclasses import asdict
 from pathlib import Path
 
-from necroflow import DAG, Docker, Node, Pipeline, command, outputs, workflow
+from necroflow import DAG, Container, Node, Pipeline, command, outputs, workflow
 
 ROOT = Path(__file__).resolve().parent
 
 
 def load_job(root=ROOT):
-    """Return image pins and shared Docker settings from the job TOML."""
+    """Return image pins and shared container settings from the job TOML."""
     return tomllib.loads((root / "job.toml").read_text())
 
 
@@ -86,14 +86,14 @@ def report_config(path: str):
 
 
 @command(threads=1, ram="2Gi")
-def index(fasta: Reference, env: Docker):
+def index(fasta: Reference, env: Container):
     index = outputs(Index)
     shell("{env}:salmon index --threads {threads} -t {fasta} -i {index}")
     return index
 
 
 @command(threads=1, ram="2Gi")
-def fastqc(r1: Read1, r2: Read2, sample: str, env: Docker):
+def fastqc(r1: Read1, r2: Read2, sample: str, env: Container):
     qc = outputs(FastQC)
     first, second = f"{sample}_1.fq", f"{sample}_2.fq"
     shell(
@@ -112,7 +112,7 @@ def fastqc(r1: Read1, r2: Read2, sample: str, env: Docker):
 
 
 @command(threads=1, ram="2Gi")
-def quantify(index: Index, r1: Read1, r2: Read2, sample: str, env: Docker):
+def quantify(index: Index, r1: Read1, r2: Read2, sample: str, env: Container):
     quant = outputs(Quant)
     shell(
         "{env}:salmon quant --threads {threads} --libType=U "
@@ -126,7 +126,7 @@ def multiqc(
     reports: tuple[ReportInput, ...],
     config: ReportConfig,
     samples: tuple[str, ...],
-    env: Docker,
+    env: Container,
 ):
     report = outputs(Report)
     commands = ["set -eu"]
@@ -150,7 +150,7 @@ def rnaseq_workflow(p: Pipeline, root, job):
     data = root / "data" / "short"
     docker = job["docker"]
     env = lambda tool: {
-        "env": Docker(
+        "env": Container(
             job["images"][tool]["image"],
             platform=docker["platform"],
             run_args=docker["run_args"],

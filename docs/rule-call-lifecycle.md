@@ -361,8 +361,8 @@ that matters.
 How the rule runs is its **recipe**, compared at run time instead of hashed: the
 unfilled template (or a built-in's recipe identity), the parameter names in
 order, the shell path, and the container policy of container-capable rules
-(`Command.container_capable`: a `{name}:` template prefix naming a `Docker`
-input, or an executable declaration with a `Docker` input). Section 14 covers
+(`Command.container_capable`: a `{name}:` template prefix naming a `Container`
+input, or an executable declaration with a `Container` input). Section 14 covers
 how a changed recipe reruns a call in its existing folder. The parameter names
 catch a reordered signature: swapping two parameters keeps every argument in
 its position, and so the provenance hash, while each placeholder now receives
@@ -370,7 +370,7 @@ the other value.
 
 A mixed input (`Fastq | str`) contributes a parent when it receives a Node and a
 value when it receives a plain value; the two are encoded differently and never
-collide. `Docker` values are ordinary arguments. Persisted dependency metadata
+collide. `Container` values are ordinary arguments. Persisted dependency metadata
 records mixed plain values as named diagnostic type/value representations;
 those representations are not the identity encoding.
 
@@ -517,7 +517,7 @@ resource requests are resolved. Identity and output paths come next. They depend
 only on the declared outputs and the inputs, so an unregistered RuleCall and its
 output Nodes exist before your code starts. That is why `outputs()` can return
 Nodes that already have paths. `shell()` must be called exactly once, with a
-non-empty template. After the body returns, the template's Docker prefix and
+non-empty template. After the body returns, the template's container prefix and
 placeholders are checked, along with the returned Nodes. Only then is the call
 registered in the DAG.
 
@@ -867,7 +867,7 @@ render_qc            WAITING    → READY → RUNNING → DONE
 count_reads          WAITING    → READY → RUNNING → DONE
 ```
 
-One submission runs one complete RuleCall. Before each attempt, `RuleCall.validate_dependencies()` checks provenance serialization, including nullable config encoding, before the executor clears the call's declared outputs (`RuleCall.clear_outputs()`), so a replay into an existing provenance folder never finds a prior output already there; other files under `{workdir}` are left alone. The default runner is `runners.run_call(call, log_path)`; callable command text is built during provenance validation and cached on the call. Building it also strips a leading `{name}:` Docker prefix; `RuleCall.container` then returns the selected `Docker` value and `run_call` launches it with `docker run`. `runners.attempt` wraps the runner with retries and timestamps and returns an `Outcome`. The runner must produce every declared output.
+One submission runs one complete RuleCall. Before each attempt, `RuleCall.validate_dependencies()` checks provenance serialization, including nullable config encoding, before the executor clears the call's declared outputs (`RuleCall.clear_outputs()`), so a replay into an existing provenance folder never finds a prior output already there; other files under `{workdir}` are left alone. The default runner is `runners.run_call(call, log_path)`; callable command text is built during provenance validation and cached on the call. Building it also strips a leading `{name}:` container prefix; `RuleCall.container` then returns the selected `Container` value and `run_call` launches it with `docker run` or `podman run`, per its runtime. `runners.attempt` wraps the runner with retries and timestamps and returns an `Outcome`. The runner must produce every declared output.
 
 ## 14. Writing results commits the cache state
 

@@ -52,7 +52,7 @@ necroflow [--nodes-dir nodes] [--results-dir results] [-c N|all] \
 | `--keep-going` / `-k` | Continue past failures; collect all errors at the end, like in Snakemake. |
 | `--autoclean` | Delete orphan outputs and intermediate provenance folders, including `{workdir}` side files. |
 | `--dry-run` / `-n` | Show what would run without executing, like in Snakemake. |
-| `--preflight` | Check that the calls which would run have what they need from outside (external input files, programs, Docker), then exit without running anything. See [Preflight](#preflight). |
+| `--preflight` | Check that the calls which would run have what they need from outside (external input files, programs, container runtimes and images), then exit without running anything. See [Preflight](#preflight). |
 | `--invalidate LABEL` | Force an already-requested pipeline label to rerun. Repeatable. |
 | `--reap NAME` | Force labels listed under `NAME` in `reap.toml` to rerun. Repeatable. |
 | `--reap-file PATH` | TOML file for named invalidation sets (default: `reap.toml`). |
@@ -118,12 +118,12 @@ calls are skipped.
 |---|---|---|
 | A `symlink(...)` input exists and is readable | `NF_EXTERNAL_INPUT_MISSING` | error |
 | A program tagged `{tool:NAME}` is on `PATH` (or, with a `/`, is an executable file) | `NF_EXECUTABLE_NOT_FOUND` | error |
-| `docker` is on `PATH`, for calls that run in Docker | `NF_DOCKER_UNAVAILABLE` | error |
-| The Docker image is available locally | `NF_DOCKER_IMAGE_NOT_LOCAL` | warning |
+| The container runtime (`docker` or `podman`) is on `PATH`, for calls that run in a container | `NF_CONTAINER_RUNTIME_UNAVAILABLE` | error |
+| The container image is available locally to that runtime | `NF_CONTAINER_IMAGE_NOT_LOCAL` | warning |
 
 Only programs tagged with `{tool:NAME}` are checked (see
 [Rules](rules.md#declaring-programs-with-toolname)); preflight does not try
-to parse shell commands. Calls in Docker skip the program check, because
+to parse shell commands. Calls in a container skip the program check, because
 their programs live in the image.
 Each distinct command template, program, and image is checked once per
 invocation, so a loop over many samples costs one lookup per program.

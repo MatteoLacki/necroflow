@@ -163,9 +163,9 @@ and macOS opportunistically use filesystem copy-on-write cloning, so only
 requested outputs can require additional physical storage. See [Where outputs live](docs/outputs.md).
 
 
-## Docker support
+## Container support
 
-A rule runs in a container when it takes an `nf.Docker` input and its command
+A rule runs in a container when it takes an `nf.Container` input and its command
 starts with that input's name, here `{env}:`. Adding one to `pipeline.py`:
 
 ```python
@@ -174,7 +174,7 @@ class Stats(nf.Node):
 
 
 @nf.command
-def flagstat(bam: Bam, env: nf.Docker):
+def flagstat(bam: Bam, env: nf.Container):
     stats = nf.outputs(Stats)
     nf.shell("{env}:samtools flagstat {bam} > {stats}")
     return stats
@@ -183,7 +183,7 @@ def flagstat(bam: Bam, env: nf.Docker):
 The image is ordinary config. In the workflow:
 
 ```python
-P.stats = flagstat(P.bam, env=nf.Docker(**config["samtools"]))
+P.stats = flagstat(P.bam, env=nf.Container(**config["samtools"]))
 ```
 
 and in `job.toml`, adding `"stats"` to `.requests`:
@@ -192,14 +192,15 @@ and in `job.toml`, adding `"stats"` to `.requests`:
 [samtools]
 image = "quay.io/biocontainers/samtools@sha256:..."   # pinned by digest
 platform = "linux/amd64"
+# runtime = "podman"   # optional; Docker is the default
 ```
 
-Docker pulls a missing image the first time a call needs it, so a pipeline whose
+The runtime pulls a missing image the first time a call needs it, so a pipeline whose
 rules all run in containers is easy to install: you need necroflow and a working
-Docker, not the tools themselves.
+Docker or Podman, not the tools themselves.
 
 Changing the image gives new node folders, as any argument does. See
-[Docker execution](docs/rules.md#docker-execution).
+[Container execution](docs/rules.md#container-execution).
 
 ## Main features and comparison with other pipeline frameworks
 

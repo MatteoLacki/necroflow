@@ -331,14 +331,14 @@ def test_conditional_outputs_fail_at_declaration(tmp_path):
 
 
 def test_nested_docker_and_multioutput(tmp_path):
-    """Nested builders preserve Docker-prefix selection and named output returns."""
-    from necroflow import Docker
+    """Nested builders preserve container-prefix selection and named output returns."""
+    from necroflow import Container
 
     class Other(Node):
         filename = "other.txt"
 
     @command
-    def container(env: Docker, threads: Resource[int] = 2):
+    def container(env: Container, threads: Resource[int] = 2):
         result = outputs(Result)
         other = outputs(Other)
 
@@ -349,7 +349,7 @@ def test_nested_docker_and_multioutput(tmp_path):
 
         return result, other
 
-    env = Docker("registry.example/tool@sha256:" + "a" * 64, platform="linux/amd64")
+    env = Container("registry.example/tool@sha256:" + "a" * 64, platform="linux/amd64")
     pipeline = Pipeline(DAG(tmp_path, resources={"container": {"threads": 3}}))
     nodes = container(pipeline, env=env)
     assert nodes.result.rule_call is nodes.other.rule_call
